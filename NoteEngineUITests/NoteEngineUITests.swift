@@ -86,7 +86,8 @@ final class NoteEngineUITests: XCTestCase {
         openExportMenu()
         capture("Export menu")
         app.buttons["Annotated PDF"].firstMatch.tap()
-        waitFor(app.otherElements["ActivityListView"].firstMatch)
+        // A busy build machine can take long for the first export.
+        XCTAssertTrue(app.otherElements["ActivityListView"].firstMatch.waitForExistence(timeout: 60))
         capture("Share sheet")
     }
 

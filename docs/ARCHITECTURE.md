@@ -48,7 +48,7 @@ Only the active layer is a PencilKit canvas. The layers below and above it are t
 
 ### PDFKit stays out of page drawing
 
-Pages are drawn by Core Graphics. Annotations already in a PDF need PDFKit, whose calls wait for each other and can take seconds while the text of a new file is extracted. They are therefore drawn once, in the background, into a transparent second PDF that lies on top (`PDFAnnotationOverlay`). The page appears at once and is redrawn when they are ready.
+Pages are drawn by Core Graphics, as tiles, on several threads and again at every zoom step. Annotations already in a PDF need PDFKit, which is slower and not documented as thread-safe. They are therefore drawn once, in the background, into a transparent second PDF that lies on top (`PDFAnnotationOverlay`). The page appears at once and is redrawn when they are ready. Highlights are multiplied with the page, so the text below stays readable.
 
 ### Ink ignores dark mode
 

@@ -18,7 +18,7 @@ enum PDFImporter {
 
     /// Text of every page, for search. Scanned pages yield empty strings.
     static func extractText(from url: URL) async -> [String] {
-        // Extraction can occupy PDFKit for a long time. What the user is waiting to see goes first.
+        // Extracting the text of a long PDF takes a while. What the user is waiting to see goes first.
         await PDFSourceCache.shared.source(for: url)?.annotationsReady()
         return await Task.detached(priority: .background) {
             guard let document = PDFDocument(url: url) else { return [""] }

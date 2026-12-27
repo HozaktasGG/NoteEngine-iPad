@@ -5,8 +5,8 @@ import UIKit
 /// content only, so they are drawn once by PDFKit into a second, transparent PDF, which then lies on
 /// top of the pages.
 ///
-/// PDFKit must stay out of page drawing itself: its calls wait for each other, and extracting the
-/// text of a new PDF can keep it busy for many seconds. The main thread would wait with the tiles.
+/// Page tiles are drawn on several threads and again at every zoom step. Doing this once keeps that
+/// fast, and PDFKit, which is not documented as thread-safe, on a single queue.
 final class PDFAnnotationOverlay: @unchecked Sendable {
     /// Posted on the main thread with the file's URL as object, if the file has annotations.
     static let didLoad = Notification.Name("PDFAnnotationOverlayDidLoad")

@@ -59,7 +59,7 @@ actor ThumbnailService {
     private func cached(_ key: String, render: @escaping @Sendable () async -> UIImage?) async -> UIImage? {
         if let image = memory.object(forKey: key as NSString) { return image }
         if let task = running[key] { return await task.value }
-        let task = Task.detached(priority: .utility) { await render() }
+        let task = Task.detached(priority: .userInitiated) { await render() } // On screen, with a blank page until done
         running[key] = task
         let image = await task.value
         running[key] = nil

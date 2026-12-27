@@ -2,7 +2,7 @@
 
 A native, offline iPad notebook for engineering students: handwriting, PDF annotation and local file ownership, designed to grow into the engineering and study tools described in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Status: Phase 1 source complete, not yet compiled with Xcode.** The storage core is compiled and tested. The iPad interface still needs its first build on macOS; see [Verification status](docs/ROADMAP.md#verification-status).
+**Status: Phase 1 builds with Xcode and passes its tests on an iPad simulator.** It has not been tried on a real iPad with Apple Pencil yet; see [Verification status](docs/ROADMAP.md#verification-status).
 
 | | |
 |---|---|
@@ -20,6 +20,8 @@ Xcode runs only on macOS, so Windows is for editing and a macOS runner does the 
 3. Push. `.github/workflows/build.yml` runs the tests and attaches two artifacts to the run:
    - `NoteEngine-unsigned-ipa`: the app, ready to be signed with your Apple ID
    - `test-results`: screenshots of the interface and the test log
+
+   Add `[screenshots]` to a commit message to print small copies of the screenshots into the log as well.
 
 The storage core has no Apple-only code and can be tested on Windows directly, with the [Swift toolchain](https://www.swift.org/install/windows/) or Docker:
 

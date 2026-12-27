@@ -25,11 +25,12 @@ Basic tabs were moved up from Phase 2 because the editor layout depends on them.
 
 | Part | Status |
 |---|---|
-| Storage core | Compiled with Swift 6.1 on Linux, all unit tests pass |
+| Storage core | Unit tests pass with Swift 6.1 on Linux, on every push |
 | Crash safety | Process killed 180 times while writing; workspace intact every time |
 | Large backups | 5.4 GB backup written and verified |
-| iPad app and its tests | Type-checked against hand-written stand-ins for Apple's frameworks, except the SwiftData file, which was only checked for syntax. **Not compiled with Xcode, never run.** |
-| Pencil latency, palm rejection, memory, large PDFs | Not tested; needs a real iPad |
+| iPad app | Builds with Xcode 16.4. Unit and interface tests pass on an iPad Pro 13-inch simulator, on every push: drawing, undo, reopening, PDF import and export, backup creation, tabs, portrait |
+| Import and restore through the system file picker | Not tested automatically; the code behind both is |
+| Pencil latency, palm rejection, pinch zoom, three-finger undo, memory, large PDFs | **Not tested; needs a real iPad** |
 
 First checks on a real iPad:
 

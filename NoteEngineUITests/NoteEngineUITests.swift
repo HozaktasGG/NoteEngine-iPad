@@ -25,6 +25,13 @@ final class NoteEngineUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) did not appear", file: file, line: line)
     }
 
+    /// XCTest reports menus with an icon label as not hittable, although a touch opens them.
+    private func openExportMenu() {
+        app.buttons["Export"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        waitFor(app.buttons["Annotated PDF"].firstMatch)
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "Opening a menu must not open the keyboard")
+    }
+
     private func createNotebook(_ title: String, using button: XCUIElement) {
         waitFor(button)
         button.tap()
@@ -76,9 +83,7 @@ final class NoteEngineUITests: XCTestCase {
         waitFor(element("tab-Sample Lecture"))
         XCTAssertTrue(app.descendants(matching: .any)["Page 1 of 3"].firstMatch.waitForExistence(timeout: 10))
         capture("PDF")
-        let export = app.buttons["Export"].firstMatch
-        export.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        waitFor(app.buttons["Annotated PDF"].firstMatch)
+        openExportMenu()
         capture("Export menu")
         app.buttons["Annotated PDF"].firstMatch.tap()
         waitFor(app.otherElements["ActivityListView"].firstMatch)
@@ -108,6 +113,9 @@ final class NoteEngineUITests: XCTestCase {
         element("tool-highlighter").tap()
         draw(CGVector(dx: 0.2, dy: 0.35), CGVector(dx: 0.7, dy: 0.35))
         capture("Drawing")
+        openExportMenu()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)).tap() // Closes the menu.
+        XCTAssertTrue(app.buttons["Annotated PDF"].firstMatch.waitForNonExistence(timeout: 5))
         undo.tap()
         undo.tap()
         XCTAssertFalse(undo.isEnabled)
@@ -121,32 +129,6 @@ final class NoteEngineUITests: XCTestCase {
         item.tap()
         waitFor(element("page-canvas"))
         capture("Drawing reopened")
-    }
-
-    private func probeMenu(_ button: String, _ note: String) {
-        waitFor(app.buttons[button].firstMatch)
-        sleep(2)
-        app.buttons[button].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        sleep(3)
-        print("DIAG \(note): keyboards=\(app.keyboards.count) menuItems=\(app.buttons["Annotated PDF"].exists)/\(app.buttons["Select"].exists)")
-    }
-
-    func testProbeEditor() {
-        app.launchArguments.append("-importSamplePDF")
-        app.launch()
-        probeMenu("Export", "editor, first responder")
-    }
-
-    func testProbeEditorWithoutFirstResponder() {
-        app.launchArguments += ["-importSamplePDF", "-noFirstResponder"]
-        app.launch()
-        probeMenu("Export", "editor, no first responder")
-    }
-
-    func testProbeLibrary() {
-        app.launch()
-        app.buttons["My Notes"].firstMatch.tap()
-        probeMenu("Sort and view options", "library")
     }
 
     func testPortraitLayout() {

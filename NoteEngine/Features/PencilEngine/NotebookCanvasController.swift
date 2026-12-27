@@ -37,9 +37,10 @@ final class NotebookCanvasController: UIViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// The system undo gestures look for an undo manager here.
-    override var undoManager: UndoManager? { session.undoManager }
-    override var canBecomeFirstResponder: Bool { true }
+    /// The system's three-finger gestures act on the first responder. This controller must not be it,
+    /// because iPadOS then opens the keyboard together with any toolbar menu. It handles the undo and
+    /// redo swipes itself instead.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 
     // MARK: Setup
 
@@ -58,17 +59,21 @@ final class NotebookCanvasController: UIViewController {
         let pencil = UIPencilInteraction()
         pencil.delegate = self
         view.addInteraction(pencil)
+        addUndoSwipe(.left, action: #selector(undoSwiped))
+        addUndoSwipe(.right, action: #selector(redoSwiped))
         applyInputMode()
         session.canvas = self
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        #if DEBUG
-        if CommandLine.arguments.contains("-noFirstResponder") { return } // Experiment, to be removed.
-        #endif
-        becomeFirstResponder()
+    private func addUndoSwipe(_ direction: UISwipeGestureRecognizer.Direction, action: Selector) {
+        let swipe = UISwipeGestureRecognizer(target: self, action: action)
+        swipe.direction = direction
+        swipe.numberOfTouchesRequired = 3
+        view.addGestureRecognizer(swipe)
     }
+
+    @objc private func undoSwiped() { session.undo() }
+    @objc private func redoSwiped() { session.redo() }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()

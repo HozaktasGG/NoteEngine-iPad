@@ -260,8 +260,7 @@ final class NotebookSession: Identifiable {
 
     private func didChange() {
         autosaver.markChanged()
-        // During an undo the manager still reports the old state, so read it afterwards. This also
-        // covers the system's three-finger gestures, which bypass `undo()` below.
+        // During an undo the manager still reports the old state, so read it afterwards.
         Task { updateUndoState() }
     }
 

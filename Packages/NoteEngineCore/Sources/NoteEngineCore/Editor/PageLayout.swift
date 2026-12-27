@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// Geometry of a vertically scrolling notebook at a fixed scale. The editor asks it which pages

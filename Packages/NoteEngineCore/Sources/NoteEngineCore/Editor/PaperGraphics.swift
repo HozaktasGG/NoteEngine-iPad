@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// Resolution-independent drawing instructions for a paper template, shared by the screen, the

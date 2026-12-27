@@ -52,6 +52,7 @@ jobs:
 
   app-tests:
     name: App and UI tests
+    needs: ipa # macOS minutes are scarce; do not spend them testing code that does not compile.
     runs-on: macos-15
     timeout-minutes: 60
     steps:

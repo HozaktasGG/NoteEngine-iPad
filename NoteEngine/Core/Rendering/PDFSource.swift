@@ -60,7 +60,11 @@ final class PDFSource: @unchecked Sendable {
         var entries: CGPDFArrayRef?
         guard let dictionary = page.dictionary, CGPDFDictionaryGetArray(dictionary, "Annots", &entries),
               let entries, CGPDFArrayGetCount(entries) > 0,
-              let annotations = annotatedDocument?.page(at: index)?.annotations else { return }
+              let annotated = annotatedDocument?.page(at: index) else { return }
+        let annotations = annotated.annotations
+        context.saveGState()
+        // PDFKit applies the page's own crop offset and rotation itself; take ours back out first.
+        context.concatenate(annotated.transform(for: .cropBox).inverted())
         UIGraphicsPushContext(context)
         for annotation in annotations where annotation.shouldDisplay && annotation.type != "Link" && annotation.type != "Popup" {
             context.saveGState()
@@ -68,6 +72,7 @@ final class PDFSource: @unchecked Sendable {
             context.restoreGState()
         }
         UIGraphicsPopContext()
+        context.restoreGState()
     }
 
     /// Converts an area from the PDF's own coordinates to the displayed page with its origin top-left.

@@ -1,6 +1,6 @@
 # Roadmap
 
-## Phase 1: native foundation (this version)
+## Phase 1: native foundation (complete)
 
 - Library: nested folders with colours, icons, pinning and drag and drop; search across titles, folders and PDF text; filters, sorting, grid and list; multi-selection; duplicate, move, archive, export; Recently Deleted for 30 days
 - Editor: continuous scrolling, zoom from 25 % to 600 %, page strip, page overview, full screen, basic tabs
@@ -14,7 +14,7 @@ Basic tabs were moved up from Phase 2 because the editor layout depends on them.
 
 ### Known limitations
 
-- Highlights, comments and filled form fields that already exist inside an imported PDF are not displayed or included in the annotated export. The original file keeps them.
+- Highlights, comments and form entries already inside an imported PDF are displayed and exported, but cannot be edited.
 - Password-protected PDFs cannot be imported.
 - Handwriting in exported PDFs is an image at 216 dpi; PDF text and paper stay vector.
 - Zooming redraws at full sharpness only when the fingers lift.
@@ -44,7 +44,15 @@ First checks on a real iPad:
 
 ## Phase 2: advanced editor
 
-Layer panel, selection filters and grouping, split workspace, table of contents and bookmarks for PDFs, exercise extraction, existing PDF annotations, infinite canvas, custom templates, version history, custom toolbars with left-handed layout.
+Done:
+
+- Layers: add, rename, reorder, hide, lock, opacity, duplicate, merge. Pens and erasers change the active layer only.
+- Version history with preview, restore and named versions
+- PDFs: table of contents, bookmarks, text search with marked results, annotations already in the file
+
+Limits: layers belong to one page. Layers that are not active are images, sharp up to about 200 % zoom on an A4 page. Search does not cover handwriting or scanned pages.
+
+Next: split workspace, exercise extraction, selection filters and grouping, custom toolbars with left-handed layout, infinite canvas, custom templates.
 
 ## Phase 3: engineering toolkit
 

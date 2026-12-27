@@ -2,7 +2,7 @@
 
 A native, offline iPad notebook for engineering students: handwriting, PDF annotation and local file ownership, designed to grow into the engineering and study tools described in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Status: Phase 1 builds with Xcode and passes its tests on an iPad simulator.** It has not been tried on a real iPad with Apple Pencil yet; see [Verification status](docs/ROADMAP.md#verification-status).
+**Status: Phase 1 is complete and Phase 2 has started. The app builds with Xcode and is tested on an iPad simulator.** It has not been tried on a real iPad with Apple Pencil yet; see [Verification status](docs/ROADMAP.md#verification-status).
 
 | | |
 |---|---|
@@ -15,7 +15,7 @@ A native, offline iPad notebook for engineering students: handwriting, PDF annot
 
 Xcode runs only on macOS, so Windows is for editing and a macOS runner does the building.
 
-1. Put this folder into a GitHub repository. A private one is fine, but macOS minutes count ten times against the free monthly allowance.
+1. Put this folder into a GitHub repository. Builds are free in a public one. In a private one, macOS minutes count ten times against the free monthly allowance.
 2. Edit the Swift files with any editor. New files inside `NoteEngine/`, `NoteEngineTests/` and `NoteEngineUITests/` join the build automatically; the Xcode project does not need to be edited.
 3. Push. `.github/workflows/build.yml` runs the tests and attaches two artifacts to the run:
    - `NoteEngine-unsigned-ipa`: the app, ready to be signed with your Apple ID

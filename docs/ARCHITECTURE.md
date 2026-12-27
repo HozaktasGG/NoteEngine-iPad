@@ -42,6 +42,10 @@ During a pinch UIKit magnifies the views. When it ends, the layout is rebuilt at
 
 `PageLayout` finds visible pages by bisection. Views exist for those plus half a screen on each side. Ink is loaded on demand and released again.
 
+### One live canvas per page
+
+Only the active layer is a PencilKit canvas. The layers below and above it are two images, redrawn when a layer, its ink or the zoom changes. Switching layers covers the page with a snapshot until the new images are ready, so nothing flickers.
+
 ### Ink ignores dark mode
 
 PencilKit inverts ink in dark mode. Here paper colour is independent of the app theme, so canvases and exports always use light traits.

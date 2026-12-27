@@ -16,12 +16,27 @@ manifest.json        title, kind, folder, favourite, archive and trash state, da
 document.json        pages → layers → objects; assets; default paper
 ink/<layer>.ink      one drawing per layer
 assets/<uuid>.pdf    imported files, never modified
+versions/            version history, see below
 ```
 
 - Every entity has a stable UUID. The directory name is the notebook's identity.
 - Lengths are PDF points (1/72 inch) with the origin at the top left. Colours are `#RRGGBBAA` in sRGB.
 - `.ink` is a 20-byte header (`NEIK`, version, length, CRC-32) followed by PencilKit's `PKDrawing` data.
+- A page may have a `bookmark`, which is its title in the bookmark list.
 - A layer without an `.ink` file has never been drawn on. A damaged file is reported, shown read-only and never overwritten.
+
+## Version history
+
+```
+versions/<uuid>.json            date, reason, name, page count, ink file of every layer
+versions/<uuid>.document.json   page structure at that time
+versions/ink/<layer>-<checksum>-<length>.ink
+```
+
+- Files in `versions/ink` are hard links to the files in `ink/`, which are only ever replaced, never changed. A version therefore costs space only for layers edited after it, and versions share files.
+- A version is made at the first change after opening a notebook and then every ten minutes, always from the state on disk before it is overwritten. All versions of the last day are kept, then one per day for a month, then one per week for a year. Versions the user saves are kept until deleted.
+- Restoring first saves the current state as a version. Ink that differs is written under new layer ids, so the notebook changes in one atomic step.
+- Backups include the history. Single exported notebooks do not, so that deleted content is not handed to others.
 
 ## Shared files
 

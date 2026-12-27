@@ -23,9 +23,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift test --package-path Packages/NoteEngineCore
 
-  ipa:
-    name: Unsigned IPA
+  # One job for both: a second macOS job often waits in vain for a free machine.
+  app:
+    name: App and UI tests
     runs-on: macos-15
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -version
@@ -49,14 +51,6 @@ jobs:
         with:
           name: build-log
           path: build.log
-
-  app-tests:
-    name: App and UI tests
-    needs: ipa # macOS minutes are scarce; do not spend them testing code that does not compile.
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
       - name: Test on an iPad simulator
         run: |
           set -o pipefail

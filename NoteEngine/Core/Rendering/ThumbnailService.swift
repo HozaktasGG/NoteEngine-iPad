@@ -34,6 +34,7 @@ actor ThumbnailService {
             let content = PageBackgroundContent(page: page) { id in
                 opened.document.assets.first { $0.id == id }.map { store.assetURL(notebook: notebook.id, asset: $0) }
             }
+            await content.prepare()
             let image = PageRenderer.image(of: content, layers: page.layers, drawings: drawings, width: 220, scale: 2)
             // Remove covers of earlier versions before writing the current one.
             for name in (try? FileManager.default.contentsOfDirectory(atPath: coverDirectory.path)) ?? []
@@ -50,7 +51,8 @@ actor ThumbnailService {
         key: String, content: PageBackgroundContent, layers: [Layer], drawings: [UUID: PKDrawing], width: CGFloat
     ) async -> UIImage? {
         await cached("\(key)@\(Int(width))") {
-            PageRenderer.image(of: content, layers: layers, drawings: drawings, width: width, scale: 2)
+            await content.prepare()
+            return PageRenderer.image(of: content, layers: layers, drawings: drawings, width: width, scale: 2)
         }
     }
 

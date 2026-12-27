@@ -17,6 +17,11 @@ struct PageBackgroundContent: Equatable, Sendable {
         pdfURL = page.background.pdfAssetID.flatMap(assetURL)
     }
 
+    /// Call before drawing something that is not redrawn later, such as a thumbnail or an export.
+    func prepare() async {
+        if let pdfURL { await PDFSourceCache.shared.source(for: pdfURL)?.annotationsReady() }
+    }
+
     var baseColor: UIColor {
         if case .paper(let paper) = background { return UIColor(paper.color) }
         return .white

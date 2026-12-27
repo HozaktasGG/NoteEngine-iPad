@@ -64,12 +64,12 @@ jobs:
           import json, sys
           devices = [d for group in json.load(sys.stdin)["devices"].values() for d in group if "iPad Pro" in d["name"]]
           print(devices[-1]["udid"])')
-          ( while sleep 6; do p=$(pgrep -x NoteEngine | tail -1); [ -n "$p" ] && sample $p 1 -mayDie -file "sample-$(date +%s).txt" >/dev/null 2>&1; done ) &
-          xcodebuild test -only-testing:NoteEngineTests/PDFNavigationTests -only-testing:NoteEngineUITests/NoteEngineUITests/testImportedPDFOpensAndExports -project NoteEngine.xcodeproj -scheme NoteEngine -destination "id=$id" \
+          ( set +e; while sleep 6; do for p in $(pgrep -f 'NoteEngine.app/NoteEngine'); do sample $p 1 -mayDie -file "sample-$(date +%s)-$p.txt" >/dev/null 2>&1; done; done ) &
+          xcodebuild test -only-testing:NoteEngineTests -only-testing:NoteEngineUITests/NoteEngineUITests/testImportedPDFOpensAndExports -only-testing:NoteEngineUITests/NoteEngineUITests/testPDFContentsSearchAndBookmarks -project NoteEngine.xcodeproj -scheme NoteEngine -destination "id=$id" \
             -resultBundlePath Tests.xcresult | tee test.log | grep -E 'error:|Test [Cc]ase|TEST|\*\*'
       - name: Samples
         if: always()
-        run: for f in $(ls sample-*.txt); do echo "SAMPLE $f"; sed -n '/^Call graph/,/^Total number/p' $f | grep -vE '^ *$' | cut -c1-230 | head -700; done
+        run: for f in $(ls sample-*.txt); do echo "SAMPLE $f"; sed -n '/^Call graph/,/^Total number/p' $f | grep -vE '^ *$' | cut -c1-230 | grep -E 'Thread_|PDF|NoteEngine|wait|lock|draw' | head -150; done
       - name: Extract screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path Tests.xcresult --output-path screenshots || true

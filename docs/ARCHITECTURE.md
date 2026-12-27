@@ -46,6 +46,10 @@ During a pinch UIKit magnifies the views. When it ends, the layout is rebuilt at
 
 Only the active layer is a PencilKit canvas. The layers below and above it are two images, redrawn when a layer, its ink or the zoom changes. Switching layers covers the page with a snapshot until the new images are ready, so nothing flickers.
 
+### PDFKit stays out of page drawing
+
+Pages are drawn by Core Graphics. Annotations already in a PDF need PDFKit, whose calls wait for each other and can take seconds while the text of a new file is extracted. They are therefore drawn once, in the background, into a transparent second PDF that lies on top (`PDFAnnotationOverlay`). The page appears at once and is redrawn when they are ready.
+
 ### Ink ignores dark mode
 
 PencilKit inverts ink in dark mode. Here paper colour is independent of the app theme, so canvases and exports always use light traits.

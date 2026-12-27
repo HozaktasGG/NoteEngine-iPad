@@ -8,7 +8,7 @@ final class PDFNavigationTests: AppTestCase {
     /// A white 400 × 600 page with a filled red square annotation 20 pt from the left and 30 pt from
     /// the top of the visible area.
     private func makeAnnotatedPDF(crop: CGRect? = nil, rotation: Int = 0) throws -> URL {
-        let blank = directory.appendingPathComponent("blank.pdf"), url = directory.appendingPathComponent("annotated.pdf")
+        let blank = directory.appendingPathComponent("blank.pdf"), url = directory.appendingPathComponent("annotated-\(UUID().uuidString).pdf")
         try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).writePDF(to: blank) { $0.beginPage() }
         let document = try XCTUnwrap(PDFDocument(url: blank))
         let page = try XCTUnwrap(document.page(at: 0))
@@ -24,32 +24,48 @@ final class PDFNavigationTests: AppTestCase {
         return url
     }
 
-    private func render(_ url: URL, rotation: Int = 0) throws -> UIImage {
+    private func render(_ url: URL, rotation: Int = 0) async throws -> UIImage {
         let source = try XCTUnwrap(PDFSource(url: url))
         let own = source.pageSizes[0]
         let page = Page(
             size: rotation % 180 == 0 ? own : own.swapped, background: .pdf(assetID: UUID(), pageIndex: 0, rotation: rotation))
+        let content = PageBackgroundContent(page: page) { _ in url }
+        await content.prepare()
         return PageRenderer.image(
-            of: PageBackgroundContent(page: page) { _ in url }, layers: page.layers, drawings: [:], width: page.size.width, scale: 1)
+            of: content, layers: page.layers, drawings: [:], width: page.size.width, scale: 1)
     }
 
-    func testAnnotationsInTheFileAreDrawnInPlace() throws {
-        let image = try render(makeAnnotatedPDF())
+    func testAnnotationsInTheFileAreDrawnInPlace() async throws {
+        let image = try await render(makeAnnotatedPDF())
         try assertRed(image, x: 60 / 400, y: 70 / 600)
         try assertWhite(image, x: 60 / 400, y: 130 / 600)
         try assertWhite(image, x: 60 / 400, y: 530 / 600)
     }
 
-    func testAnnotationsFollowCropBox() throws {
-        let image = try render(makeAnnotatedPDF(crop: CGRect(x: 50, y: 100, width: 300, height: 400)))
+    func testAnnotationsFollowCropBox() async throws {
+        let image = try await render(makeAnnotatedPDF(crop: CGRect(x: 50, y: 100, width: 300, height: 400)))
         try assertRed(image, x: 60 / 300, y: 70 / 400)
         try assertWhite(image, x: 120 / 300, y: 70 / 400)
         try assertWhite(image, x: 60 / 300, y: 130 / 400)
     }
 
-    func testAnnotationsFollowRotation() throws {
+    /// A highlight must colour the paper but leave the text under it readable.
+    func testHighlightKeepsTextReadable() async throws {
+        let url = directory.appendingPathComponent("highlight.pdf")
+        let document = try XCTUnwrap(PDFDocument(url: try makePDF()))
+        let highlight = PDFAnnotation(bounds: CGRect(x: 100, y: 450, width: 200, height: 60), forType: .highlight, withProperties: nil)
+        highlight.color = .yellow
+        document.page(at: 0)?.addAnnotation(highlight)
+        XCTAssertTrue(document.write(to: url))
+        let image = try await render(url)
+        try assertRed(image, x: 150 / 400, y: 120 / 600) // Red paint under the highlight
+        let paper = try color(in: image, x: 250 / 400, y: 120 / 600)
+        XCTAssertTrue(paper.red > 200 && paper.green > 200 && paper.blue < 140, "\(paper)")
+    }
+
+    func testAnnotationsFollowRotation() async throws {
         // Clockwise by 90°: 30 pt from the top becomes 30 pt from the right.
-        for image in [try render(makeAnnotatedPDF(), rotation: 90), try render(makeAnnotatedPDF(rotation: 90))] {
+        for image in [try await render(makeAnnotatedPDF(), rotation: 90), try await render(makeAnnotatedPDF(rotation: 90))] {
             try assertRed(image, x: 1 - 70 / 600, y: 60 / 400)
             try assertWhite(image, x: 70 / 600, y: 60 / 400)
             try assertWhite(image, x: 1 - 130 / 600, y: 60 / 400)

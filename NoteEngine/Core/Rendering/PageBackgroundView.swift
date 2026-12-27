@@ -12,6 +12,13 @@ final class PageBackgroundView: UIView {
         isUserInteractionEnabled = false
         tiledLayer.levelsOfDetail = 1
         tiledLayer.levelsOfDetailBias = 0
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(annotationsDidLoad), name: PDFAnnotationOverlay.didLoad, object: nil)
+    }
+
+    @objc private func annotationsDidLoad(_ notification: Notification) {
+        guard let url = notification.object as? URL, tiledLayer.state?.content.pdfURL == url else { return }
+        tiledLayer.setNeedsDisplay()
     }
 
     @available(*, unavailable)

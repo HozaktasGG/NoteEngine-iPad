@@ -23,6 +23,7 @@ struct NotebookExporter {
             try Task.checkCancellation()
             let drawings = try await drawings(of: page, in: notebook.id)
             let content = content(of: page, in: opened)
+            await content.prepare()
             autoreleasepool {
                 var box = CGRect(x: 0, y: 0, width: page.size.width, height: page.size.height)
                 context.beginPage(mediaBox: &box)
@@ -42,8 +43,10 @@ struct NotebookExporter {
         let opened = try await store.readNotebook(notebook.id)
         guard let index = opened.document.pageIndex(of: pageID) else { throw NoteEngineError.notebookNotFound }
         let page = opened.document.pages[index]
+        let content = content(of: page, in: opened)
+        await content.prepare()
         let image = PageRenderer.image(
-            of: content(of: page, in: opened), layers: page.layers,
+            of: content, layers: page.layers,
             drawings: try await drawings(of: page, in: notebook.id), width: page.size.width, scale: Self.inkScale)
         guard let data = image.pngData() else { throw NoteEngineError.fileOperation("cannot create the image") }
         let url = try TemporaryFiles.url(named: "\(notebook.title) – page \(index + 1)", extension: "png")

@@ -24,7 +24,6 @@ actor ThumbnailService {
         let file = coverDirectory.appendingPathComponent(key + ".jpg")
         return await cached(key) { [store, coverDirectory] in
             if let image = UIImage(contentsOfFile: file.path) { return image }
-            Trace.log("cover start")
             guard let opened = try? await store.readNotebook(notebook.id), let page = opened.document.pages.first else { return nil }
             var drawings: [UUID: PKDrawing] = [:]
             for layer in page.layers where layer.isVisible {
@@ -42,7 +41,6 @@ actor ThumbnailService {
             where name.hasPrefix(notebook.id.uuidString) {
                 try? FileManager.default.removeItem(at: coverDirectory.appendingPathComponent(name))
             }
-            Trace.log("cover drawn")
             try? image.jpegData(compressionQuality: 0.8)?.write(to: file)
             return image
         }
@@ -53,10 +51,7 @@ actor ThumbnailService {
         key: String, content: PageBackgroundContent, layers: [Layer], drawings: [UUID: PKDrawing], width: CGFloat
     ) async -> UIImage? {
         await cached("\(key)@\(Int(width))") {
-            Trace.log("thumbnail start")
             await content.prepare()
-            Trace.log("thumbnail prepared")
-            defer { Trace.log("thumbnail drawn") }
             return PageRenderer.image(of: content, layers: layers, drawings: drawings, width: width, scale: 2)
         }
     }

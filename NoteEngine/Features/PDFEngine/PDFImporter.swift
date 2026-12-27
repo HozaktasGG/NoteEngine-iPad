@@ -21,8 +21,6 @@ enum PDFImporter {
         // Extracting the text of a long PDF takes a while. What the user is waiting to see goes first.
         await PDFSourceCache.shared.source(for: url)?.annotationsReady()
         return await Task.detached(priority: .background) {
-            Trace.log("text start")
-            defer { Trace.log("text done") }
             guard let document = PDFDocument(url: url) else { return [""] }
             return (0..<document.pageCount).map { index in
                 autoreleasepool { document.page(at: index)?.string ?? "" }

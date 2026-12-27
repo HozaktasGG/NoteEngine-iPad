@@ -69,8 +69,6 @@ private enum Launch {
 
     static func applyTestArguments(to model: AppModel) async {
         #if DEBUG
-        Trace.log("launched")
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in Trace.log("tick") }
         // The system document picker cannot be driven reliably by UI tests, so the test build can
         // feed a generated PDF to the regular import code.
         if CommandLine.arguments.contains("-importSamplePDF"), let url = try? SamplePDF.make(pages: 3) {

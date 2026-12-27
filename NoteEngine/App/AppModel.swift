@@ -283,10 +283,8 @@ final class AppModel {
 
     func export(_ id: UUID, as format: ExportFormat) async {
         guard let notebook = library.notebook(id) else { return }
-        Trace.log("export tapped")
         if let session = tabs.first(where: { $0.id == id }) {
             await session.flush()
-            Trace.log("export flushed")
             guard !session.hasUnsavedChanges else {
                 alert = AppAlert(title: "Export stopped", message: "The latest changes could not be saved, so the export would be incomplete.")
                 return
@@ -307,9 +305,7 @@ final class AppModel {
             case .pageImage(let page): url = try await exporter.image(ofPage: page, in: notebook)
             }
             sharedFile = SharedFile(url: url)
-            Trace.log("export shared")
         } catch {
-            Trace.log("export failed \(error)")
             show(error, title: "The export failed")
         }
     }

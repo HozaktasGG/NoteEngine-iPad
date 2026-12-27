@@ -44,9 +44,7 @@ final class PDFAnnotationOverlay: @unchecked Sendable {
         }
         guard isFirst else { return }
         Self.queue.async { [self] in
-            Trace.log("overlay start")
             let (data, entries) = Self.render(url)
-            Trace.log("overlay done \(entries.count)")
             let waiting = lock.withLock {
                 overlay = data.flatMap { CGDataProvider(data: $0 as CFData) }.flatMap { CGPDFDocument($0) }
                 self.entries = entries

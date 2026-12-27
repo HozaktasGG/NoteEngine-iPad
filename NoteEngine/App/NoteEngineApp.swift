@@ -68,6 +68,7 @@ private enum Launch {
 
     static func applyTestArguments(to model: AppModel) async {
         #if DEBUG
+        if CommandLine.arguments.contains("-uiTesting") { KeyboardProbe.start() } // Experiment, to be removed.
         // The system document picker cannot be driven reliably by UI tests, so the test build can
         // feed a generated PDF to the regular import code.
         if CommandLine.arguments.contains("-importSamplePDF"), let url = try? SamplePDF.make(pages: 3) {
@@ -78,6 +79,30 @@ private enum Launch {
 }
 
 #if DEBUG
+@MainActor enum KeyboardProbe {
+    static func start() {
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardDidShowNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                        for window in scene.windows {
+                            NSLog("KBDIAG args=%@ window=%@ key=%d first=%@", CommandLine.arguments.dropFirst().joined(separator: ","),
+                                  String(describing: type(of: window)), window.isKeyWindow ? 1 : 0, find(window) ?? "none")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func find(_ view: UIView) -> String? {
+        if view.isFirstResponder { return "\(type(of: view)) keyInput=\(view is UIKeyInput)" }
+        if let controller = view.next as? UIViewController, controller.isFirstResponder { return "\(type(of: controller)) (controller)" }
+        for child in view.subviews { if let found = find(child) { return found } }
+        return nil
+    }
+}
+
 enum SamplePDF {
     static func make(pages: Int) throws -> URL {
         let url = try TemporaryFiles.url(named: "Sample Lecture", extension: "pdf")

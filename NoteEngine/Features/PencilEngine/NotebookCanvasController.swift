@@ -64,6 +64,9 @@ final class NotebookCanvasController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        #if DEBUG
+        if CommandLine.arguments.contains("-noFirstResponder") { return } // Experiment, to be removed.
+        #endif
         becomeFirstResponder()
     }
 
@@ -72,12 +75,13 @@ final class NotebookCanvasController: UIViewController {
         let size = scrollView.bounds.size
         guard size != laidOutSize, size.width > 0, size.height > 0 else { return }
         let isFirstLayout = laidOutSize == .zero
-        let wasFittingWidth = isFirstLayout || abs(layout.scale - fitWidthScale(for: laidOutSize.width)) < 0.001
+        let wasFittingWidth = isFirstLayout || isFittingWidth
         let anchor = isFirstLayout ? nil : topAnchor()
         laidOutSize = size
 
         if isFirstLayout, let saved = session.viewport {
-            applyLayout(scale: saved.scale, anchor: saved.anchor, at: .zero)
+            // The window may have a different width than when this notebook was last on screen.
+            applyLayout(scale: saved.fitsWidth ? fitWidthScale(for: size.width) : saved.scale, anchor: saved.anchor, at: .zero)
         } else if let anchor {
             // Rotation, window resize or a collapsed sidebar: keep the reading position, and keep
             // filling the width if the page did so before.
@@ -120,6 +124,8 @@ final class NotebookCanvasController: UIViewController {
     private func fitWidthScale(for width: CGFloat) -> Double {
         clamp(PageLayout.fitWidthScale(pageSizes: pages.map(\.size), viewportWidth: width))
     }
+
+    private var isFittingWidth: Bool { abs(layout.scale - fitWidthScale(for: laidOutSize.width)) < 0.001 }
 
     private func clamp(_ scale: Double) -> Double {
         min(max(scale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound)
@@ -206,7 +212,7 @@ final class NotebookCanvasController: UIViewController {
         let current = layout.page(at: Double(visible.midY))
         if session.currentPageIndex != current { session.currentPageIndex = current }
         session.releaseInk(exceptPages: wanted)
-        if !isPinching { session.viewport = (topAnchor(), layout.scale) }
+        if !isPinching { session.viewport = (topAnchor(), layout.scale, isFittingWidth) }
     }
 
     private func makePageView() -> PageView {

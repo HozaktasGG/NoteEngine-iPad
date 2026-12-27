@@ -37,7 +37,7 @@ final class NotebookSession: Identifiable {
 
     @ObservationIgnored weak var canvas: (any CanvasControlling)?
     /// Scroll position, restored when the canvas is created again.
-    @ObservationIgnored var viewport: (anchor: PageLayout.Anchor, scale: Double)?
+    @ObservationIgnored var viewport: (anchor: PageLayout.Anchor, scale: Double, fitsWidth: Bool)?
     @ObservationIgnored let undoManager = UndoManager()
     @ObservationIgnored var onSaved: ((NotebookManifest) -> Void)?
 

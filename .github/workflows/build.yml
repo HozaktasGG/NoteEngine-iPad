@@ -68,7 +68,10 @@ jobs:
             -resultBundlePath Tests.xcresult | tee test.log | grep -E 'error:|Test [Cc]ase|TEST|DIAG|\*\*'
       - name: Extract screenshots
         if: always()
-        run: xcrun xcresulttool export attachments --path Tests.xcresult --output-path screenshots || true
+        run: |
+          xcrun xcresulttool export attachments --path Tests.xcresult --output-path screenshots || true
+          id=$(xcrun simctl list devices booted -j | python3 -c 'import json, sys; print([d for g in json.load(sys.stdin)["devices"].values() for d in g][0]["udid"])') || true
+          xcrun simctl spawn "$id" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "KBDIAG"' | grep KBDIAG || true
       # For reviewers who can read logs but not download artifacts. Opt in with [screenshots].
       - name: Print screenshots
         if: always() && contains(github.event.head_commit.message, '[screenshots]')

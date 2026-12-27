@@ -25,11 +25,6 @@ final class NoteEngineUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) did not appear", file: file, line: line)
     }
 
-    private func printFocus(_ moment: String) {
-        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).allElementsBoundByIndex
-        print("DIAG \(moment): keyboards=\(app.keyboards.count) focus=\(focused.map { "\($0.elementType.rawValue)/\($0.identifier)/\($0.label)" })")
-    }
-
     private func createNotebook(_ title: String, using button: XCUIElement) {
         waitFor(button)
         button.tap()
@@ -82,11 +77,8 @@ final class NoteEngineUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Page 1 of 3"].firstMatch.waitForExistence(timeout: 10))
         capture("PDF")
         let export = app.buttons["Export"].firstMatch
-        printFocus("before")
-        print("DIAG hittable: \(["Export", "More", "New tab"].map { app.buttons[$0].firstMatch.isHittable })")
         export.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         waitFor(app.buttons["Annotated PDF"].firstMatch)
-        printFocus("after")
         capture("Export menu")
         app.buttons["Annotated PDF"].firstMatch.tap()
         waitFor(app.otherElements["ActivityListView"].firstMatch)
@@ -131,11 +123,38 @@ final class NoteEngineUITests: XCTestCase {
         capture("Drawing reopened")
     }
 
+    private func probeMenu(_ button: String, _ note: String) {
+        waitFor(app.buttons[button].firstMatch)
+        sleep(2)
+        app.buttons[button].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(3)
+        print("DIAG \(note): keyboards=\(app.keyboards.count) menuItems=\(app.buttons["Annotated PDF"].exists)/\(app.buttons["Select"].exists)")
+    }
+
+    func testProbeEditor() {
+        app.launchArguments.append("-importSamplePDF")
+        app.launch()
+        probeMenu("Export", "editor, first responder")
+    }
+
+    func testProbeEditorWithoutFirstResponder() {
+        app.launchArguments += ["-importSamplePDF", "-noFirstResponder"]
+        app.launch()
+        probeMenu("Export", "editor, no first responder")
+    }
+
+    func testProbeLibrary() {
+        app.launch()
+        app.buttons["My Notes"].firstMatch.tap()
+        probeMenu("Sort and view options", "library")
+    }
+
     func testPortraitLayout() {
         app.launch()
         createNotebook("Portrait", using: app.buttons["New notebook"].firstMatch)
         XCUIDevice.shared.orientation = .portrait
         waitFor(app.buttons["Show sidebar"].firstMatch)
+        XCTAssertGreaterThan(element("page-canvas").frame.width, app.frame.width * 0.9, "The page should fill the new width")
         capture("Portrait")
         app.buttons["Show sidebar"].firstMatch.tap()
         waitFor(app.buttons["Settings"].firstMatch)

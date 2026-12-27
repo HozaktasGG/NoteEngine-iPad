@@ -63,6 +63,7 @@ struct SettingsView: View {
                 row("Handwriting", usage.handwriting)
                 row("Imported PDFs", usage.importedFiles)
                 row("Page structure", usage.metadata)
+                row("Older versions", usage.versions)
                 row("Recently Deleted", usage.recentlyDeleted)
                 row("Total", usage.total).fontWeight(.semibold)
             } else {

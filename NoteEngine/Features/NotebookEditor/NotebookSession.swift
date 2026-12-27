@@ -12,6 +12,8 @@ protocol CanvasControlling: AnyObject {
     func zoom(by factor: Double)
     func zoomToFitWidth()
     func zoomToFitPage()
+    /// Scrolls to an area of a page, in page coordinates, and marks it for a moment.
+    func reveal(_ areas: [CGRect], onPage index: Int)
 }
 
 /// One open notebook: the live document, its ink, undo history and autosave. Outlives the canvas
@@ -50,6 +52,7 @@ final class NotebookSession: Identifiable {
     @ObservationIgnored private var inkInUndoHistory: Set<UUID> = []
     @ObservationIgnored private var hasUnsavedStructure = false
     @ObservationIgnored private var autosaver: Autosaver!
+    @ObservationIgnored private var lastVersionAt: Date?
     /// Distinguishes thumbnails of this session from those of an earlier one.
     @ObservationIgnored private let token = UUID().uuidString
 
@@ -69,6 +72,21 @@ final class NotebookSession: Identifiable {
     func backgroundContent(of page: Page) -> PageBackgroundContent {
         PageBackgroundContent(page: page) { [document, id, store] assetID in
             document.assets.first { $0.id == assetID }.map { store.assetURL(notebook: id, asset: $0) }
+        }
+    }
+
+    func assetURL(_ asset: AssetRecord) -> URL? {
+        document.assets.contains(asset) ? store.assetURL(notebook: id, asset: asset) : nil
+    }
+
+    /// Converts areas in a PDF's own coordinates to those of the page that shows it.
+    func displayedAreas(_ areas: [CGRect], onPage index: Int) -> [CGRect] {
+        guard document.pages.indices.contains(index),
+              case .pdf(_, let pdfPage, let rotation) = document.pages[index].background,
+              let url = backgroundContent(of: document.pages[index]).pdfURL,
+              let source = PDFSourceCache.shared.source(for: url) else { return [] }
+        return areas.compactMap {
+            source.displayedRect($0, pageIndex: pdfPage, rotation: rotation, size: document.pages[index].size)
         }
     }
 
@@ -180,6 +198,62 @@ final class NotebookSession: Identifiable {
         }
     }
 
+    // MARK: Layers
+
+    /// Chooses the layer that is written on. Not an undo step: nothing on the page changes.
+    func activateLayer(_ id: UUID) {
+        let page = currentPage
+        guard page.activeLayerID != id, page.layerIndex(of: id) != nil else { return }
+        document.updatePage(page.id) { $0.activeLayerID = id }
+        hasUnsavedStructure = true
+        canvas?.structureDidChange()
+        autosaver.markChanged()
+    }
+
+    func addLayer() { editCurrentPage { $0.addLayer(name: $0.nextLayerName) } }
+
+    func deleteLayer(_ id: UUID) { editCurrentPage { $0.deleteLayer(id) } }
+
+    /// - Parameter index: counted from the back.
+    func moveLayer(_ id: UUID, to index: Int) { editCurrentPage { $0.moveLayer(id, to: index) } }
+
+    /// Name, visibility, lock or opacity.
+    func updateLayer(_ id: UUID, _ change: (inout Layer) -> Void) {
+        editCurrentPage { page in
+            if let index = page.layerIndex(of: id) { change(&page.layers[index]) }
+        }
+    }
+
+    func duplicateLayer(_ id: UUID) async {
+        let page = currentPage
+        guard let ink = await allInk(of: page) else { return }
+        var changed = document
+        var copy: LayerCopy?
+        changed.updatePage(page.id) { copy = $0.duplicateLayer(id) }
+        guard let copy, let drawing = ink[copy.source] else { return }
+        apply(Change(document: changed, ink: [copy.copy: drawing]))
+    }
+
+    func mergeLayerDown(_ id: UUID) async {
+        let page = currentPage
+        guard let ink = await allInk(of: page) else { return }
+        var changed = document
+        var merged: LayerCopy?
+        changed.updatePage(page.id) { merged = $0.mergeLayerDown(id) }
+        guard let merged, let upper = ink[merged.source], let lower = ink[merged.copy] else { return }
+        apply(Change(document: changed, ink: [merged.copy: lower.appending(upper)]))
+    }
+
+    private func editCurrentPage(_ change: (inout Page) -> Void) {
+        let id = currentPage.id
+        edit { $0.updatePage(id, change) }
+    }
+
+    // MARK: Bookmarks
+
+    /// - Parameter title: nil removes the bookmark.
+    func setBookmark(_ title: String?, onPage id: UUID) { edit { $0.updatePage(id) { $0.bookmark = title } } }
+
     /// Nil, with a notice to the user, when part of the ink is damaged: working on an incomplete
     /// page would make the loss permanent.
     private func allInk(of page: Page) async -> [UUID: PKDrawing]? {
@@ -269,6 +343,18 @@ final class NotebookSession: Identifiable {
 
     var hasUnsavedChanges: Bool { autosaver.hasUnsavedChanges }
 
+    /// Keeps the state on disk as a version before it is overwritten: at the first change after opening
+    /// and then every ten minutes. A failure is logged, but must not stop the actual save.
+    private func keepVersionIfDue() async {
+        guard lastVersionAt.map({ Date().timeIntervalSince($0) > 600 }) ?? true else { return }
+        do {
+            try await store.createVersion(of: id, reason: .automatic)
+            lastVersionAt = Date()
+        } catch {
+            Log.storage.error("Version could not be saved: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     private func performSave() async throws {
         let layerIDs = unsavedInk
         let ink = drawings.filter { layerIDs.contains($0.key) }
@@ -278,6 +364,7 @@ final class NotebookSession: Identifiable {
         inkBeingSaved = layerIDs
         defer { inkBeingSaved = [] }
         do {
+            await keepVersionIfDue()
             let data = await Task.detached(priority: .userInitiated) { ink.mapValues { $0.dataRepresentation() } }.value
             let saved = try await store.save(notebook: id, document: structure, ink: data)
             manifest = saved

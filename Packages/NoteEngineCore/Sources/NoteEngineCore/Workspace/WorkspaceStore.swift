@@ -238,6 +238,59 @@ public actor WorkspaceStore {
         NotebookPackage(url: packageURL(id)).assetURL(asset)
     }
 
+    // MARK: Version history
+
+    /// Newest first.
+    public func versions(of id: UUID) throws -> [NotebookVersion] { VersionStore(package: try package(id)).all().versions }
+
+    /// Saves the current state on disk as a version. Returns nil when nothing changed since the last one.
+    @discardableResult
+    public func createVersion(
+        of id: UUID, reason: NotebookVersion.Reason, name: String? = nil, now: Date = .documentNow
+    ) throws -> NotebookVersion? {
+        try VersionStore(package: try package(id)).create(reason, name: name, now: now)
+    }
+
+    public func deleteVersion(_ version: UUID, of id: UUID) throws {
+        try VersionStore(package: try package(id)).delete([version])
+    }
+
+    public func document(of version: NotebookVersion, notebook id: UUID) throws -> NotebookDocument {
+        try VersionStore(package: try package(id)).document(of: version)
+    }
+
+    public func readInk(of version: NotebookVersion, notebook id: UUID, layer: UUID) throws -> Data? {
+        try VersionStore(package: try package(id)).ink(of: version, layer: layer)
+    }
+
+    /// Brings a version back. The current state becomes a version first, so this can be undone. An
+    /// editor must save and close the notebook before.
+    ///
+    /// Ink that differs is written under new layer ids. The old files stay valid until the page
+    /// structure is replaced, which is a single atomic step.
+    @discardableResult
+    public func restoreVersion(_ version: NotebookVersion, of id: UUID) throws -> NotebookManifest {
+        let package = try package(id)
+        let versions = VersionStore(package: package)
+        var document = try versions.document(of: version)
+        var restored: [UUID: Data] = [:]
+        for page in document.pages.indices {
+            for layer in document.pages[page].layers.indices {
+                let old = document.pages[page].layers[layer].id
+                guard !versions.isInkUnchanged(old, in: version) else { continue }
+                let fresh = UUID()
+                restored[fresh] = try versions.ink(of: version, layer: old) // Throws before anything is changed.
+                document.pages[page].layers[layer].id = fresh
+                if document.pages[page].activeLayerID == old { document.pages[page].activeLayerID = fresh }
+            }
+        }
+        for asset in document.assets where !fileManager.fileExists(atPath: package.assetURL(asset).path) {
+            throw NoteEngineError.unreadable(asset.originalName)
+        }
+        try versions.create(.beforeRestore, name: nil, now: .documentNow)
+        return try save(notebook: id, document: document, ink: restored)
+    }
+
     // MARK: Recently Deleted
 
     @discardableResult
@@ -280,11 +333,14 @@ public actor WorkspaceStore {
 
     // MARK: Single-notebook files
 
-    /// Writes a notebook as one portable `.noteengine` file (a ZIP archive of the package).
+    /// Writes a notebook as one portable `.noteengine` file (a ZIP archive of the package), without
+    /// its version history: whoever receives the file should not get deleted content with it.
     public func exportNotebook(_ id: UUID, to destination: URL) throws {
         let package = try package(id)
         try ZipWriter.create(at: destination) { zip in
-            for file in try Self.files(in: package.url) { try zip.add(file: file.url, path: file.path) }
+            for file in try Self.files(in: package.url) where !file.path.hasPrefix(VersionStore.directoryName + "/") {
+                try zip.add(file: file.url, path: file.path)
+            }
         }
     }
 
@@ -446,6 +502,9 @@ public actor WorkspaceStore {
             for file in try Self.files(in: url) {
                 if isDeleted {
                     usage.recentlyDeleted += file.size
+                } else if file.path.hasPrefix(VersionStore.directoryName + "/") {
+                    // A file with a second hard link is the current ink, which is counted already.
+                    if file.linkCount < 2 { usage.versions += file.size }
                 } else if file.path.hasPrefix("ink/") {
                     usage.handwriting += file.size
                 } else if file.path.hasPrefix("assets/") {
@@ -471,7 +530,7 @@ public actor WorkspaceStore {
         return NotebookPackage(url: url)
     }
 
-    struct FileEntry { let url: URL; let path: String; let size: Int64 }
+    struct FileEntry { let url: URL; let path: String; let size: Int64; let linkCount: Int }
 
     /// All regular files below `directory` with `/`-separated relative paths, without internal files.
     static func files(in directory: URL) throws -> [FileEntry] {
@@ -482,7 +541,9 @@ public actor WorkspaceStore {
             let url = directory.appendingPathComponent(path)
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
             guard attributes[.type] as? FileAttributeType == .typeRegular else { continue }
-            result.append(FileEntry(url: url, path: path, size: (attributes[.size] as? NSNumber)?.int64Value ?? 0))
+            result.append(FileEntry(
+                url: url, path: path, size: (attributes[.size] as? NSNumber)?.int64Value ?? 0,
+                linkCount: (attributes[.referenceCount] as? NSNumber)?.intValue ?? 1))
         }
         return result.sorted { $0.path < $1.path }
     }

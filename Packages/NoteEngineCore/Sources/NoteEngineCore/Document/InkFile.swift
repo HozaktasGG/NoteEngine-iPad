@@ -6,7 +6,7 @@ import Foundation
 /// Layout, little-endian: `"NEIK"` · version `u16` · reserved `u16` · payload length `u64` · CRC-32 `u32` · payload
 enum InkFile {
     private static let magic = Data("NEIK".utf8)
-    private static let headerSize = 20
+    static let headerSize = 20
     private static let version: UInt16 = 1
 
     static func wrap(_ payload: Data) -> Data {
@@ -18,6 +18,14 @@ enum InkFile {
         data.appendLE(CRC32.checksum(payload))
         data.append(payload)
         return data
+    }
+
+    /// Checksum and length as recorded in the header, for telling two versions of a drawing apart.
+    static func identity(ofHeader header: Data) -> String {
+        guard let length = header.readLE(UInt64.self, at: 8), let checksum = header.readLE(UInt32.self, at: 16) else {
+            return "damaged"
+        }
+        return "\(String(checksum, radix: 16))-\(length)"
     }
 
     static func unwrap(_ data: Data) throws -> Data {

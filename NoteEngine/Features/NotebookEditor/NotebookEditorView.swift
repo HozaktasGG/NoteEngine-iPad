@@ -16,10 +16,15 @@ struct NotebookEditorView: View {
             }
             NotebookCanvasView(
                 session: session, tools: $model.settings.tools, allowsFingerDrawing: model.settings.allowsFingerDrawing)
-                .id(session.id)
+                .id(ObjectIdentifier(session)) // Restoring a version replaces the session of the same notebook.
                 .ignoresSafeArea(edges: model.isFullScreen ? .all : [])
                 .overlay(alignment: .topTrailing) { if model.isFullScreen { fullScreenControls } }
-                .overlay(alignment: .top) { SaveFailureBanner(state: session.saveState) }
+                .overlay(alignment: .top) {
+                    VStack(spacing: 0) {
+                        SaveFailureBanner(state: session.saveState)
+                        ProtectedLayerNotice(session: session)
+                    }
+                }
             if model.settings.showsPageStrip && !model.isFullScreen { PageStrip(session: session) }
         }
         .background(Theme.background.ignoresSafeArea())

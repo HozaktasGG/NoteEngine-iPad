@@ -229,20 +229,27 @@ final class NotebookCanvasController: UIViewController {
     }
 
     private func show(_ page: Page, at index: Int, in pageView: PageView) {
-        let changedLayer = pageView.page != nil && pageView.page?.id == page.id
-            && pageView.page?.activeLayerID != page.activeLayerID
+        let previous = pageView.page?.id == page.id ? pageView.page : nil
+        let hasNewActiveLayer = previous.map { $0.activeLayerID != page.activeLayerID } ?? false
+        let hasChangedLayers = hasNewActiveLayer || previous.map { $0.layers != page.layers } ?? false
+        if hasNewActiveLayer {
+            pageView.commitEdits()
+            pageView.coverUntilLayersAreDrawn()
+        }
         pageView.frame = layout.frames[index]
         pageView.configure(page: page, content: session.backgroundContent(of: page), scale: layout.scale)
         pageView.canvas.tool = InkTools.tool(for: tools)
         pageView.canvas.drawingPolicy = drawingPolicy
         pageView.layoutIfNeeded()
-        if changedLayer { loadInk(of: page, into: pageView) }
+        if hasChangedLayers { loadInk(of: page, into: pageView) }
     }
 
     private func loadInk(of page: Page, into pageView: PageView) {
         let layerID = page.activeLayerID
+        // Ink that cannot be seen must not be changed by accident.
+        let isEditable = !page.activeLayer.isLocked && page.activeLayer.isVisible
         if let drawing = session.cachedDrawing(for: layerID) {
-            pageView.setDrawing(drawing, isEditable: !page.activeLayer.isLocked)
+            pageView.setDrawing(drawing, isEditable: isEditable)
         } else {
             // Not editable until loaded: a stroke on a page that only looks empty would replace its ink.
             pageView.setDrawing(PKDrawing(), isEditable: false)
@@ -252,17 +259,16 @@ final class NotebookCanvasController: UIViewController {
                 guard let pageView, pageView.page?.id == page.id, pageView.page?.activeLayerID == layerID,
                       self.pageViews[page.id] === pageView else { return }
                 if let drawing {
-                    pageView.setDrawing(drawing, isEditable: !page.activeLayer.isLocked)
+                    pageView.setDrawing(drawing, isEditable: isEditable)
                 } else {
                     pageView.showDamage()
                 }
             }
         }
-        if page.layers.count > 1 {
-            Task { [weak self, weak pageView] in
-                guard let drawings = await self?.session.visibleInk(of: page) else { return }
-                if pageView?.page?.id == page.id { pageView?.showOtherLayers(drawings) }
-            }
+        guard page.layers.count > 1 else { return pageView.showOtherLayers([:]) }
+        Task { [weak self, weak pageView] in
+            guard let drawings = await self?.session.visibleInk(of: page) else { return }
+            if pageView?.page?.id == page.id { pageView?.showOtherLayers(drawings) }
         }
     }
 }
@@ -316,6 +322,18 @@ extension NotebookCanvasController: CanvasControlling {
         // Animating across hundreds of pages would create and discard a canvas for each of them.
         let isNear = abs(target.y - scrollView.contentOffset.y) < scrollView.bounds.height * 3
         scrollView.setContentOffset(target, animated: animated && isNear && !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func reveal(_ areas: [CGRect], onPage index: Int) {
+        guard layout.frames.indices.contains(index), let first = areas.first else { return }
+        let frame = layout.frames[index]
+        scrollView.setContentOffset(
+            clampedOffset(CGPoint(
+                x: frame.minX + first.midX * layout.scale - scrollView.bounds.width / 2,
+                y: frame.minY + first.midY * layout.scale - scrollView.bounds.height / 3)),
+            animated: false)
+        updateVisiblePages()
+        pageViews[pages[index].id]?.mark(areas)
     }
 
     func zoom(by factor: Double) {

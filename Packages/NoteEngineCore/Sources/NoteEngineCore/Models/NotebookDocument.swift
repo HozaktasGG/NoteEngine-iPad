@@ -55,7 +55,8 @@ public struct NotebookDocument: Hashable, Sendable, Codable {
     /// layer ink to copy (`source` → `copy`).
     public mutating func duplicatePage(_ id: UUID) -> (page: Page, layers: [LayerCopy])? {
         guard let index = pageIndex(of: id) else { return nil }
-        let (copy, layers) = pages[index].copyWithFreshIDs()
+        var (copy, layers) = pages[index].copyWithFreshIDs()
+        copy.bookmark = nil // Otherwise the bookmark list would show the same entry twice.
         pages.insert(copy, at: index + 1)
         return (copy, layers)
     }

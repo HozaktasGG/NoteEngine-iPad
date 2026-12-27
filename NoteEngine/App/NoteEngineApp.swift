@@ -1,4 +1,5 @@
 import NoteEngineCore
+import PDFKit
 import SwiftUI
 import UIKit
 
@@ -89,6 +90,20 @@ enum SamplePDF {
                     at: CGPoint(x: 72, y: 72), withAttributes: [.font: UIFont.systemFont(ofSize: 28)])
             }
         }
+        // A table of contents and a highlight, as lecture notes often have.
+        guard let document = PDFDocument(url: url), let first = document.page(at: 0) else { return url }
+        let root = PDFOutline()
+        for index in 0..<pages {
+            let item = PDFOutline()
+            item.label = "Chapter \(index + 1)"
+            item.destination = document.page(at: index).map { PDFDestination(page: $0, at: CGPoint(x: 0, y: 842)) }
+            root.insertChild(item, at: index)
+        }
+        document.outlineRoot = root
+        let highlight = PDFAnnotation(bounds: CGRect(x: 72, y: 736, width: 90, height: 32), forType: .highlight, withProperties: nil)
+        highlight.color = .systemYellow
+        first.addAnnotation(highlight)
+        document.write(to: url)
         return url
     }
 }

@@ -90,8 +90,8 @@ final class NoteEngineUITests: XCTestCase {
         capture("Share sheet")
     }
 
-    /// The whole path of a stroke: touch, PencilKit, undo history, file, reopening.
-    func testDrawWithFingerUndoAndReopen() {
+    /// Turns finger drawing on and opens an empty notebook.
+    private func openDrawableNotebook(_ title: String) {
         app.launch()
         app.buttons["Settings"].firstMatch.tap()
         let toggle = app.switches["Draw with finger"].firstMatch
@@ -99,15 +99,109 @@ final class NoteEngineUITests: XCTestCase {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertEqual(toggle.value as? String, "1")
         app.buttons["Home"].firstMatch.tap()
-        createNotebook("Sketch", using: app.buttons["New notebook"].firstMatch)
+        createNotebook(title, using: app.buttons["New notebook"].firstMatch)
+        waitFor(element("page-canvas"))
+    }
 
+    private func draw(_ from: CGVector, _ to: CGVector) {
+        let canvas = element("page-canvas")
+        canvas.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: to))
+    }
+
+    private func closePopover() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
+        sleep(1)
+    }
+
+    func testLayers() {
+        openDrawableNotebook("Gear")
+        draw(CGVector(dx: 0.1, dy: 0.2), CGVector(dx: 0.6, dy: 0.2))
+        app.buttons["Layers"].firstMatch.tap()
+        waitFor(element("layer-Handwriting"))
+        element("add-layer").tap()
+        waitFor(element("layer-Layer 2"))
+        XCTAssertTrue(element("layer-Layer 2").isSelected)
+        capture("Layers")
+        closePopover()
+        app.buttons["tool-highlighter"].firstMatch.tap()
+        draw(CGVector(dx: 0.1, dy: 0.2), CGVector(dx: 0.6, dy: 0.3))
+        capture("Two layers")
+
+        app.buttons["Layers"].firstMatch.tap()
+        waitFor(app.buttons["Hide Handwriting"].firstMatch)
+        app.buttons["Hide Handwriting"].firstMatch.tap()
+        waitFor(app.buttons["Show Handwriting"].firstMatch)
+        app.buttons["Lock Layer 2"].firstMatch.tap()
+        capture("Layer hidden and locked")
+        closePopover()
+
+        waitFor(element("unprotect-layer"))
+        let undo = app.buttons["Undo"].firstMatch
+        undo.tap() // Lock
+        XCTAssertTrue(element("unprotect-layer").waitForNonExistence(timeout: 5))
+        undo.tap() // Visibility
+        undo.tap() // Highlighter
+        undo.tap() // New layer
+        XCTAssertTrue(undo.isEnabled, "The first stroke is still there")
+        capture("Layers undone")
+    }
+
+    func testVersionHistory() {
+        openDrawableNotebook("Notes")
+        draw(CGVector(dx: 0.1, dy: 0.2), CGVector(dx: 0.6, dy: 0.2))
+        app.buttons["More"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        waitFor(app.buttons["Version history"].firstMatch)
+        app.buttons["Version history"].firstMatch.tap()
+        waitFor(app.buttons["Save version…"].firstMatch)
+        app.buttons["Save version…"].firstMatch.tap()
+        let field = app.alerts.textFields.firstMatch
+        waitFor(field)
+        field.typeText("Before the exam")
+        app.alerts.buttons["Save"].firstMatch.tap()
+        waitFor(element("version-manual"))
+        waitFor(element("version-automatic"))
+        capture("Version history")
+        element("version-automatic").tap()
+        element("restore-version").tap()
+        XCTAssertTrue(element("restore-version").waitForNonExistence(timeout: 10))
+        capture("After restoring the empty page")
+        XCTAssertFalse(app.buttons["Undo"].firstMatch.isEnabled)
+    }
+
+    func testPDFContentsSearchAndBookmarks() {
+        app.launchArguments.append("-importSamplePDF")
+        app.launch()
+        waitFor(element("tab-Sample Lecture"))
+        let contents = app.buttons["Contents and bookmarks"].firstMatch
+        contents.tap()
+        waitFor(app.buttons["Chapter 3, 3"].firstMatch)
+        capture("Table of contents")
+        app.buttons["Chapter 3, 3"].firstMatch.tap()
+        waitFor(app.descendants(matching: .any)["Page 3 of 3"].firstMatch)
+
+        contents.tap()
+        app.buttons["Bookmarks"].firstMatch.tap()
+        waitFor(element("toggle-bookmark"))
+        element("toggle-bookmark").tap()
+        waitFor(app.buttons["Page 3, 3"].firstMatch)
+        capture("Bookmarks")
+        app.buttons["Search"].firstMatch.tap()
+        let field = element("pdf-search")
+        waitFor(field)
+        field.tap()
+        field.typeText("page 2")
+        waitFor(element("search-hit-0"))
+        capture("Search in PDF")
+        element("search-hit-0").tap()
+        waitFor(app.descendants(matching: .any)["Page 2 of 3"].firstMatch)
+        capture("Search result")
+    }
+
+    /// The whole path of a stroke: touch, PencilKit, undo history, file, reopening.
+    func testDrawWithFingerUndoAndReopen() {
+        openDrawableNotebook("Sketch")
         let undo = app.buttons["Undo"].firstMatch
         XCTAssertFalse(undo.isEnabled)
-        let canvas = element("page-canvas")
-        waitFor(canvas)
-        func draw(_ from: CGVector, _ to: CGVector) {
-            canvas.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: to))
-        }
         draw(CGVector(dx: 0.2, dy: 0.2), CGVector(dx: 0.7, dy: 0.3))
         XCTAssertTrue(undo.waitForEnabled(timeout: 5), "The stroke did not reach the undo history")
         element("tool-highlighter").tap()

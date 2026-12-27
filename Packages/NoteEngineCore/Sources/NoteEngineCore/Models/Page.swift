@@ -105,6 +105,8 @@ public struct Page: Identifiable, Hashable, Sendable, Codable {
     public var background: PageBackground
     public var layers: [Layer]
     public var activeLayerID: UUID
+    /// Title of the user's bookmark on this page; nil without a bookmark.
+    public var bookmark: String?
 
     public init(id: UUID = UUID(), size: PageSize, background: PageBackground, layers: [Layer] = [Layer()]) {
         precondition(!layers.isEmpty, "A page always has at least one layer")

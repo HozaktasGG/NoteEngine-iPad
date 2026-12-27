@@ -9,6 +9,9 @@ struct EditorToolbar: View {
     @State private var styledPen: PenKind?
     @State private var isEditingEraser = false
     @State private var isEditingPaper = false
+    @State private var isShowingLayers = false
+    @State private var isShowingContents = false
+    @State private var isShowingHistory = false
 
     var body: some View {
         HStack(spacing: 2) {
@@ -30,6 +33,14 @@ struct EditorToolbar: View {
             IconButton(title: "Redo", systemImage: "arrow.uturn.forward") { session.redo() }
                 .disabled(!session.canRedo)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
+            ToolbarDivider()
+            IconButton(title: "Layers", systemImage: "square.3.layers.3d", isSelected: isShowingLayers) { isShowingLayers = true }
+                .popover(isPresented: $isShowingLayers) { LayersPanel(session: session) }
+            IconButton(title: "Contents and bookmarks", systemImage: "list.bullet.indent", isSelected: isShowingContents) {
+                isShowingContents = true
+            }
+            .popover(isPresented: $isShowingContents) { ContentsPanel(session: session) }
+            .keyboardShortcut("f", modifiers: .command)
             Menu { ExportButtons(notebook: session.manifest, pageID: session.currentPage.id) } label: { MenuIcon(systemImage: "square.and.arrow.up") }
                 .accessibilityLabel("Export")
             moreMenu
@@ -107,6 +118,7 @@ struct EditorToolbar: View {
             }
             Section {
                 Button("All pages", systemImage: "square.grid.3x3") { isShowingPages = true }
+                Button("Version history", systemImage: "clock.arrow.circlepath") { isShowingHistory = true }
                 Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.isFullScreen = true }
                 Toggle("Page strip", systemImage: "rectangle.bottomthird.inset.filled", isOn: $model.settings.showsPageStrip)
                 Toggle("Draw with finger", systemImage: "hand.draw", isOn: $model.settings.allowsFingerDrawing)
@@ -114,6 +126,7 @@ struct EditorToolbar: View {
         } label: { MenuIcon(systemImage: "ellipsis") }
         .accessibilityLabel("More")
         .popover(isPresented: $isEditingPaper) { PaperEditor(session: session) }
+        .sheet(isPresented: $isShowingHistory) { VersionHistoryView(session: session) }
     }
 }
 

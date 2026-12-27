@@ -112,10 +112,8 @@ final class AppModel {
             let opened = try await store.openNotebook(id)
             // A second tap while the notebook was loading must not open it twice.
             guard !tabs.contains(where: { $0.id == id }) else { return activate(id) }
-            let session = NotebookSession(opened: opened, store: store)
             let remembered = try? await library.index.position(of: id)
-            session.currentPageIndex = min(max(page ?? remembered ?? 0, 0), opened.document.pages.count - 1)
-            session.onSaved = { [weak self] manifest in self?.library.replace(manifest) }
+            let session = makeSession(opened, page: page ?? remembered ?? 0)
             guard !tabs.contains(where: { $0.id == id }) else { return activate(id) }
             tabs.append(session)
             closedTabs.removeAll { $0 == id }
@@ -127,6 +125,33 @@ final class AppModel {
             }
         } catch {
             show(error, title: "The notebook could not be opened")
+        }
+    }
+
+    private func makeSession(_ opened: OpenedNotebook, page: Int) -> NotebookSession {
+        let session = NotebookSession(opened: opened, store: store)
+        session.currentPageIndex = min(max(page, 0), opened.document.pages.count - 1)
+        session.onSaved = { [weak self] manifest in self?.library.replace(manifest) }
+        return session
+    }
+
+    /// Replaces an open notebook's content with an earlier version. The tab stays where it is and
+    /// starts a new undo history.
+    func restore(_ version: NotebookVersion, in session: NotebookSession) async -> Bool {
+        await session.flush()
+        guard !session.hasUnsavedChanges else {
+            alert = AppAlert(title: "Not restored", message: "The latest changes could not be saved, so nothing was replaced.")
+            return false
+        }
+        do {
+            library.replace(try await store.restoreVersion(version, of: session.id))
+            let opened = try await store.openNotebook(session.id)
+            guard let index = tabs.firstIndex(where: { $0 === session }) else { return true }
+            tabs[index] = makeSession(opened, page: session.currentPageIndex)
+            return true
+        } catch {
+            show(error, title: "The version could not be restored")
+            return false
         }
     }
 

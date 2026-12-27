@@ -2,13 +2,18 @@ import NoteEngineCore
 import PencilKit
 import UIKit
 
-/// One page on screen: background, ink of inactive layers, and a live canvas for the active layer.
+/// One page on screen: background, a live canvas for the active layer, and images of the layers below
+/// and above it.
 @MainActor
 final class PageView: UIView {
     private(set) var page: Page?
     let canvas = InkCanvasView(frame: .zero)
     private let background = PageBackgroundView(frame: .zero)
-    private let otherLayers = UIImageView(frame: .zero)
+    private let lowerLayers = UIImageView(frame: .zero)
+    private let upperLayers = UIImageView(frame: .zero)
+    private var otherDrawings: [UUID: PKDrawing] = [:]
+    private var layerRendering: Task<Void, Never>?
+    private var cover: UIView?
     private let damageLabel = UILabel()
     private var canvasWindow: CGRect?
     private var scale = 1.0
@@ -36,7 +41,7 @@ final class PageView: UIView {
         damageLabel.textAlignment = .center
         damageLabel.numberOfLines = 0
         damageLabel.isHidden = true
-        for view in [background, otherLayers, canvas, damageLabel] { addSubview(view) }
+        for view in [background, lowerLayers, canvas, upperLayers, damageLabel] { addSubview(view) }
         canvas.delegate = self
     }
 
@@ -44,12 +49,15 @@ final class PageView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func configure(page: Page, content: PageBackgroundContent, scale: Double) {
-        let isNewPage = self.page?.id != page.id || self.page?.activeLayerID != page.activeLayerID
+        let isNewPage = self.page?.id != page.id
+        let isNewScale = self.scale != scale
         self.page = page
         self.scale = scale
         if isNewPage {
             canvasWindow = nil
-            otherLayers.image = nil
+            showOtherLayers([:])
+        } else if isNewScale, !otherDrawings.isEmpty {
+            renderOtherLayers()
         }
         background.show(content, scale: scale)
         canvas.alpha = page.activeLayer.isVisible ? page.activeLayer.opacity : 0
@@ -60,7 +68,9 @@ final class PageView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         background.frame = bounds
-        otherLayers.frame = bounds
+        lowerLayers.frame = bounds
+        upperLayers.frame = bounds
+        cover?.frame = bounds
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: 6).cgPath
         damageLabel.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 40)
     }
@@ -86,18 +96,79 @@ final class PageView: UIView {
         damageLabel.isHidden = false
     }
 
-    /// Ink of visible layers other than the active one. Phase 1 creates single-layer pages, but
-    /// documents may contain more and must be shown completely.
+    // MARK: Other layers
+
+    /// Shows the ink of the visible layers that are not being edited.
     func showOtherLayers(_ drawings: [UUID: PKDrawing]) {
-        guard let page else { return }
-        let others = page.layers.filter { $0.id != page.activeLayerID && $0.isVisible && drawings[$0.id] != nil }
-        guard !others.isEmpty else {
-            otherLayers.image = nil
+        otherDrawings = drawings
+        renderOtherLayers()
+    }
+
+    private func renderOtherLayers() {
+        layerRendering?.cancel()
+        guard let page, let active = page.layerIndex(of: page.activeLayerID) else { return }
+        let drawings = otherDrawings.filter { !$0.value.strokes.isEmpty }
+        let lower = page.layers[..<active].filter { $0.isVisible && drawings[$0.id] != nil }
+        let upper = page.layers[(active + 1)...].filter { $0.isVisible && drawings[$0.id] != nil }
+        guard !lower.isEmpty || !upper.isEmpty else {
+            lowerLayers.image = nil
+            upperLayers.image = nil
+            removeCover()
             return
         }
-        let size = CGSize(width: page.size.width, height: page.size.height)
-        otherLayers.image = UIGraphicsImageRenderer(size: size).image { renderer in
-            PageRenderer.drawInk(layers: others, drawings: drawings, size: page.size, scale: 2, in: renderer.cgContext)
+        let size = page.size
+        // Sharp at the current zoom, but at most eight million pixels (32 MB) per image.
+        let resolution = min(scale * Double(traitCollection.displayScale), (8_000_000 / (size.width * size.height)).squareRoot())
+        layerRendering = Task { [weak self] in
+            let images = await Task.detached(priority: .userInitiated) {
+                [lower, upper].map { Self.image(of: $0, drawings: drawings, size: size, resolution: resolution) }
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            lowerLayers.image = images[0]
+            upperLayers.image = images[1]
+            removeCover()
+        }
+    }
+
+    private nonisolated static func image(
+        of layers: [Layer], drawings: [UUID: PKDrawing], size: PageSize, resolution: Double
+    ) -> UIImage? {
+        guard !layers.isEmpty else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = resolution
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: CGSize(width: size.width, height: size.height), format: format).image { renderer in
+            PageRenderer.drawInk(layers: layers, drawings: drawings, size: size, scale: resolution, in: renderer.cgContext)
+        }
+    }
+
+    /// Switching layers moves ink from the canvas into an image, which takes a moment to draw. Until
+    /// then a snapshot stays on top, so that nothing flickers.
+    func coverUntilLayersAreDrawn() {
+        removeCover()
+        guard window != nil, let snapshot = snapshotView(afterScreenUpdates: false) else { return }
+        snapshot.isUserInteractionEnabled = false
+        snapshot.frame = bounds
+        addSubview(snapshot)
+        cover = snapshot
+    }
+
+    private func removeCover() {
+        cover?.removeFromSuperview()
+        cover = nil
+    }
+
+    // MARK: Search results
+
+    /// Marks areas, given in page coordinates, and fades the mark out.
+    func mark(_ areas: [CGRect]) {
+        for area in areas {
+            let view = UIView(frame: area.applying(CGAffineTransform(scaleX: scale, y: scale)).insetBy(dx: -3, dy: -3))
+            view.backgroundColor = UIColor(HexColor(rgb: 0xF5B942)).withAlphaComponent(0.45)
+            view.layer.cornerRadius = 4
+            view.isUserInteractionEnabled = false
+            addSubview(view)
+            UIView.animate(withDuration: 0.8, delay: 2, options: []) { view.alpha = 0 } completion: { _ in view.removeFromSuperview() }
         }
     }
 }

@@ -26,13 +26,22 @@ public struct OpenedNotebook: Sendable {
     public let document: NotebookDocument
     /// True when the current file was damaged and the previous version was used.
     public let wasRecovered: Bool
+
+    /// For showing a state that is not on disk as a notebook, such as an older version.
+    public init(manifest: NotebookManifest, document: NotebookDocument, wasRecovered: Bool = false) {
+        self.manifest = manifest
+        self.document = document
+        self.wasRecovered = wasRecovered
+    }
 }
 
 public struct StorageUsage: Hashable, Sendable {
     public var handwriting: Int64 = 0
     public var importedFiles: Int64 = 0
     public var metadata: Int64 = 0
+    /// Older versions, without the files they share with the current state.
+    public var versions: Int64 = 0
     /// Everything in Recently Deleted, not counted in the other categories.
     public var recentlyDeleted: Int64 = 0
-    public var total: Int64 { handwriting + importedFiles + metadata + recentlyDeleted }
+    public var total: Int64 { handwriting + importedFiles + metadata + versions + recentlyDeleted }
 }

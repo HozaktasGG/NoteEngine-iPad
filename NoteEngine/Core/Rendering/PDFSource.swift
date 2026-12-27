@@ -2,11 +2,16 @@ import CoreGraphics
 import Foundation
 import NoteEngineCore
 import os
+import PDFKit
+import UIKit
 
 /// A read-only PDF used as page background. `CGPDFDocument` is not documented as thread-safe, so
 /// all drawing goes through a lock; tiles and thumbnails render on background threads.
 final class PDFSource: @unchecked Sendable {
     private let document: CGPDFDocument
+    private let url: URL
+    /// PDFKit's view of the same file, needed only for pages with annotations.
+    private lazy var annotatedDocument = PDFDocument(url: url)
     private let lock = NSLock()
 
     /// Fails for unreadable files and for PDFs that need a password.
@@ -15,6 +20,7 @@ final class PDFSource: @unchecked Sendable {
         if document.isEncrypted, !document.isUnlocked, !document.unlockWithPassword("") { return nil }
         guard document.numberOfPages > 0 else { return nil }
         self.document = document
+        self.url = url
     }
 
     /// Displayed size of every page: the crop box with the page's own rotation applied.
@@ -39,13 +45,43 @@ final class PDFSource: @unchecked Sendable {
             context.saveGState()
             context.translateBy(x: 0, y: target.height)
             context.scaleBy(x: 1, y: -1)
-            context.concatenate(
-                page.getDrawingTransform(.cropBox, rect: target, rotate: Int32(rotation), preserveAspectRatio: true))
+            context.concatenate(Self.transform(of: page, rotation: rotation, into: target))
             context.clip(to: page.getBoxRect(.cropBox))
             context.interpolationQuality = .high
             context.drawPDFPage(page)
+            drawAnnotations(of: page, at: pageIndex, in: context)
             context.restoreGState()
         }
+    }
+
+    /// Core Graphics draws page content only. Highlights, comments, stamps and form entries that are
+    /// already in the file come from PDFKit. Links and closed pop-up notes have no appearance.
+    private func drawAnnotations(of page: CGPDFPage, at index: Int, in context: CGContext) {
+        var entries: CGPDFArrayRef?
+        guard let dictionary = page.dictionary, CGPDFDictionaryGetArray(dictionary, "Annots", &entries),
+              let entries, CGPDFArrayGetCount(entries) > 0,
+              let annotations = annotatedDocument?.page(at: index)?.annotations else { return }
+        UIGraphicsPushContext(context)
+        for annotation in annotations where annotation.shouldDisplay && annotation.type != "Link" && annotation.type != "Popup" {
+            context.saveGState()
+            annotation.draw(with: .cropBox, in: context)
+            context.restoreGState()
+        }
+        UIGraphicsPopContext()
+    }
+
+    /// Converts an area from the PDF's own coordinates to the displayed page with its origin top-left.
+    func displayedRect(_ rect: CGRect, pageIndex: Int, rotation: Int, size: PageSize) -> CGRect? {
+        lock.withLock {
+            guard let page = document.page(at: pageIndex + 1) else { return nil }
+            let target = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+            let flipped = rect.applying(Self.transform(of: page, rotation: rotation, into: target))
+            return CGRect(x: flipped.minX, y: target.height - flipped.maxY, width: flipped.width, height: flipped.height)
+        }
+    }
+
+    private static func transform(of page: CGPDFPage, rotation: Int, into target: CGRect) -> CGAffineTransform {
+        page.getDrawingTransform(.cropBox, rect: target, rotate: Int32(rotation), preserveAspectRatio: true)
     }
 }
 

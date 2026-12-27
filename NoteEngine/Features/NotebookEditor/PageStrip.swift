@@ -83,6 +83,11 @@ struct PageStrip: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .strokeBorder(isCurrent ? accent : Color.clear, lineWidth: 2.5))
+                    .overlay(alignment: .topTrailing) {
+                        if page.bookmark != nil {
+                            Image(systemName: "bookmark.fill").font(.system(size: 12)).foregroundStyle(accent).padding(.trailing, 7)
+                        }
+                    }
                 Text("\(index + 1)")
                     .font(.caption2.weight(isCurrent ? .bold : .regular).monospacedDigit())
                     .foregroundStyle(isCurrent ? accent : Theme.secondaryText)
@@ -123,6 +128,9 @@ private struct PageMenu: View {
     let index: Int
 
     var body: some View {
+        Button(page.bookmark == nil ? "Add bookmark" : "Remove bookmark", systemImage: page.bookmark == nil ? "bookmark" : "bookmark.slash") {
+            session.setBookmark(page.bookmark == nil ? "Page \(index + 1)" : nil, onPage: page.id)
+        }
         Button("Insert page after", systemImage: "plus") { session.addPage(after: index) }
         Button("Duplicate", systemImage: "plus.square.on.square") { Task { await session.duplicatePage(page.id) } }
         Button("Rotate", systemImage: "rotate.right") { Task { await session.rotatePage(page.id) } }

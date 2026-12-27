@@ -1,0 +1,489 @@
+import Foundation
+
+/// The only owner of files in the workspace directory. Being an actor, it runs file work off the
+/// main thread and serializes it, so a backup can never observe a half-applied operation.
+///
+/// New packages are assembled in `.staging` and renamed into place, so an interrupted import or
+/// duplicate leaves no broken notebook behind.
+public actor WorkspaceStore {
+    public nonisolated let root: URL
+    nonisolated let notebooksDirectory: URL
+    private let stagingDirectory: URL
+    private let libraryURL: URL
+    private let settingsURL: URL
+    private let fileManager = FileManager.default
+
+    /// Notebooks stay in Recently Deleted for this long.
+    public static let trashRetention: TimeInterval = 30 * 24 * 60 * 60
+
+    public init(root: URL) throws {
+        self.root = root
+        notebooksDirectory = root.appendingPathComponent("Notebooks", isDirectory: true)
+        stagingDirectory = root.appendingPathComponent(".staging", isDirectory: true)
+        libraryURL = root.appendingPathComponent("library.json")
+        settingsURL = root.appendingPathComponent("settings.json")
+        try FileManager.default.createDirectory(at: notebooksDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: stagingDirectory)
+    }
+
+    // MARK: Library
+
+    public func loadLibrary() throws -> LibrarySnapshot {
+        var notebooks: [NotebookManifest] = []
+        var damaged: [DamagedNotebook] = []
+        for url in try packageURLs() {
+            do {
+                notebooks.append(try readOrRebuildManifest(at: url))
+            } catch {
+                damaged.append(DamagedNotebook(url: url, reason: error.localizedDescription))
+            }
+        }
+        return LibrarySnapshot(folders: try readFolders(), notebooks: notebooks, damaged: damaged)
+    }
+
+    public func saveFolders(_ tree: FolderTree) throws {
+        try AtomicFile.write(DocumentCoding.encode(LibraryFile(folders: tree.folders)), to: libraryURL, keepPrevious: true)
+    }
+
+    private func readFolders() throws -> FolderTree {
+        guard fileManager.fileExists(atPath: libraryURL.path) else { return FolderTree() }
+        do {
+            return FolderTree(try AtomicFile.readRecovering(libraryURL) {
+                try SchemaMigrator.library.decode(LibraryFile.self, from: $0)
+            }.value.folders)
+        } catch let error as NoteEngineError where error.isVersionMismatch {
+            throw error // Continuing would overwrite the newer file on the next folder change.
+        } catch {
+            // Both copies are unreadable. Set the damaged file aside and start with no folders.
+            let aside = root.appendingPathComponent("library.damaged-\(Int(Date().timeIntervalSince1970)).json")
+            try fileManager.moveItem(at: libraryURL, to: aside)
+            return FolderTree()
+        }
+    }
+
+    private func packageURLs() throws -> [URL] {
+        try fileManager.contentsOfDirectory(at: notebooksDirectory, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == NotebookPackage.fileExtension }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    private func readOrRebuildManifest(at url: URL) throws -> NotebookManifest {
+        guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else {
+            throw NoteEngineError.unreadable(url.lastPathComponent)
+        }
+        let package = NotebookPackage(url: url)
+        do {
+            var manifest = try package.readManifest().value
+            manifest.id = id // The directory name is authoritative; it is what every path is built from.
+            return manifest
+        } catch let error as NoteEngineError where error.isVersionMismatch {
+            throw error
+        } catch {
+            // The pages are what matters. If they are intact, give the notebook a fresh manifest.
+            let document = try package.readDocument().value
+            let kind: NotebookKind = document.pages.contains { $0.background.pdfAssetID != nil } ? .pdf : .notebook
+            let manifest = NotebookManifest(
+                id: id, title: "Recovered notebook", kind: kind, pageCount: document.pages.count)
+            try package.writeManifest(manifest)
+            return manifest
+        }
+    }
+
+    // MARK: Settings
+
+    public func loadSettings() -> AppSettings {
+        (try? AtomicFile.readRecovering(settingsURL) { try DocumentCoding.decode(AppSettings.self, from: $0) }.value)
+            ?? AppSettings()
+    }
+
+    public func saveSettings(_ settings: AppSettings) throws {
+        try AtomicFile.write(DocumentCoding.encode(settings), to: settingsURL, keepPrevious: true)
+    }
+
+    // MARK: Creating notebooks
+
+    public func createNotebook(
+        title: String, folderID: UUID?, paper: Paper, pageSize: PageSize
+    ) throws -> NotebookManifest {
+        guard pageSize.isValid else { throw NoteEngineError.fileOperation("invalid page size") }
+        let document = NotebookDocument(
+            pages: [Page(size: pageSize, background: .paper(paper))], defaultPaper: paper, defaultPageSize: pageSize)
+        return try install(NotebookManifest(title: title, folderID: folderID, pageCount: 1)) { package in
+            try package.writeDocument(document)
+        }
+    }
+
+    /// Copies the PDF into a new notebook with one page per PDF page. The copy is never modified;
+    /// annotations are stored separately.
+    /// - Parameter pageSizes: displayed size of every page, measured by the caller's PDF framework.
+    public func importPDF(
+        from source: URL, title: String, folderID: UUID?, pageSizes: [PageSize], defaultPaper: Paper
+    ) throws -> NotebookManifest {
+        guard let first = pageSizes.first, pageSizes.allSatisfy(\.isValid) else { throw NoteEngineError.invalidPDF }
+        let asset = AssetRecord(fileExtension: "pdf", originalName: source.lastPathComponent)
+        let document = NotebookDocument(
+            pages: pageSizes.enumerated().map { index, size in
+                Page(size: size, background: .pdf(assetID: asset.id, pageIndex: index, rotation: 0))
+            },
+            assets: [asset], defaultPaper: defaultPaper, defaultPageSize: first)
+        return try install(
+            NotebookManifest(title: title, kind: .pdf, folderID: folderID, pageCount: pageSizes.count)
+        ) { package in
+            try fileManager.copyItem(at: source, to: package.assetURL(asset))
+            try package.writeDocument(document)
+        }
+    }
+
+    public func duplicateNotebook(_ id: UUID) throws -> NotebookManifest {
+        let source = try package(id)
+        let original = try readOrRebuildManifest(at: source.url)
+        var document = try source.readDocument().value
+        var copies: [LayerCopy] = []
+        document.pages = document.pages.map { page in
+            let (copy, layers) = page.copyWithFreshIDs()
+            copies += layers
+            return copy
+        }
+        var manifest = NotebookManifest(
+            title: original.title + " copy", kind: original.kind, folderID: original.folderID,
+            pageCount: document.pages.count)
+        manifest.tags = original.tags
+        return try install(manifest) { package in
+            for asset in document.assets {
+                try fileManager.copyItem(at: source.assetURL(asset), to: package.assetURL(asset))
+            }
+            try package.copyInk(copies, from: source)
+            try package.writeDocument(document)
+        }
+    }
+
+    private func install(
+        _ manifest: NotebookManifest, build: (NotebookPackage) throws -> Void
+    ) throws -> NotebookManifest {
+        let staged = NotebookPackage(url: try makeStagingDirectory())
+        defer { try? fileManager.removeItem(at: staged.url) }
+        try staged.createDirectories()
+        try build(staged)
+        try staged.writeManifest(manifest)
+        try fileManager.moveItem(at: staged.url, to: packageURL(manifest.id))
+        return manifest
+    }
+
+    private func makeStagingDirectory() throws -> URL {
+        let url = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    // MARK: Editing notebooks
+
+    @discardableResult
+    public func updateManifest(
+        _ id: UUID, _ change: @Sendable (inout NotebookManifest) -> Void
+    ) throws -> NotebookManifest {
+        let package = try package(id)
+        var manifest = try readOrRebuildManifest(at: package.url)
+        change(&manifest)
+        manifest.id = id
+        try package.writeManifest(manifest)
+        return manifest
+    }
+
+    /// Reads a notebook without changing anything on disk. Safe while an editor has it open.
+    public func readNotebook(_ id: UUID) throws -> OpenedNotebook {
+        let package = try package(id)
+        let (document, recovered) = try package.readDocument()
+        return OpenedNotebook(
+            manifest: try readOrRebuildManifest(at: package.url), document: document, wasRecovered: recovered)
+    }
+
+    /// Opens a notebook for editing and tidies its package. Only an editor may call this, once per
+    /// editing session: it deletes ink of removed pages, which an open editor can still undo.
+    public func openNotebook(_ id: UUID) throws -> OpenedNotebook {
+        let package = try package(id)
+        let opened = try readNotebook(id)
+        try package.createDirectories()
+        // After a recovery the page list may be older than the ink files; deleting "orphans" then
+        // would destroy pages the user could still get back.
+        if !opened.wasRecovered { package.removeOrphans(keeping: opened.document) }
+        guard opened.manifest.pageCount != opened.document.pages.count else { return opened }
+        let manifest = try updateManifest(id) { $0.pageCount = opened.document.pages.count }
+        return OpenedNotebook(manifest: manifest, document: opened.document, wasRecovered: opened.wasRecovered)
+    }
+
+    /// Persists an editor's pending changes. Ink is written before the page structure, so the
+    /// structure never refers to a drawing that is still missing.
+    @discardableResult
+    public func save(notebook id: UUID, document: NotebookDocument?, ink: [UUID: Data]) throws -> NotebookManifest {
+        let package = try package(id)
+        for (layerID, payload) in ink { try package.writeInk(payload, for: layerID) }
+        if let document {
+            try NotebookPackage.validate(document)
+            try package.writeDocument(document)
+        }
+        return try updateManifest(id) { manifest in
+            manifest.modifiedAt = .documentNow
+            if let document { manifest.pageCount = document.pages.count }
+        }
+    }
+
+    public func readInk(notebook id: UUID, layer: UUID) throws -> Data? { try package(id).readInk(layer) }
+
+    public func copyInk(notebook id: UUID, _ copies: [LayerCopy]) throws {
+        let package = try package(id)
+        try package.copyInk(copies, from: package)
+    }
+
+    public nonisolated func assetURL(notebook id: UUID, asset: AssetRecord) -> URL {
+        NotebookPackage(url: packageURL(id)).assetURL(asset)
+    }
+
+    // MARK: Recently Deleted
+
+    @discardableResult
+    public func moveToTrash(_ id: UUID, now: Date = .documentNow) throws -> NotebookManifest {
+        try updateManifest(id) { $0.deletedAt = now }
+    }
+
+    @discardableResult
+    public func restoreFromTrash(_ id: UUID) throws -> NotebookManifest {
+        try updateManifest(id) { $0.deletedAt = nil }
+    }
+
+    /// Permanently deletes a notebook. Only accepts notebooks that are already in Recently Deleted.
+    public func purge(_ id: UUID) throws {
+        let package = try package(id)
+        guard try readOrRebuildManifest(at: package.url).isDeleted else {
+            throw NoteEngineError.fileOperation("the notebook is not in Recently Deleted")
+        }
+        // Deleting a directory is not atomic, a rename is. Interrupted after the rename, the rest is
+        // cleaned up with the staging directory at the next launch.
+        let doomed = try makeStagingDirectory().appendingPathComponent(package.url.lastPathComponent)
+        try fileManager.moveItem(at: package.url, to: doomed)
+        try? fileManager.removeItem(at: doomed.deletingLastPathComponent())
+    }
+
+    /// Permanently deletes notebooks whose retention period has passed; returns their ids.
+    @discardableResult
+    public func purgeExpired(now: Date = Date()) throws -> [UUID] {
+        var purged: [UUID] = []
+        for url in try packageURLs() {
+            guard let manifest = try? NotebookPackage(url: url).readManifest().value,
+                  let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+                  let deletedAt = manifest.deletedAt,
+                  now.timeIntervalSince(deletedAt) > Self.trashRetention else { continue }
+            try purge(id)
+            purged.append(id)
+        }
+        return purged
+    }
+
+    // MARK: Single-notebook files
+
+    /// Writes a notebook as one portable `.noteengine` file (a ZIP archive of the package).
+    public func exportNotebook(_ id: UUID, to destination: URL) throws {
+        let package = try package(id)
+        try ZipWriter.create(at: destination) { zip in
+            for file in try Self.files(in: package.url) { try zip.add(file: file.url, path: file.path) }
+        }
+    }
+
+    /// Imports a `.noteengine` file. If the notebook already exists it is added as a second copy.
+    public func importNotebook(from source: URL, folderID: UUID?) throws -> NotebookManifest {
+        let staged = NotebookPackage(url: try makeStagingDirectory())
+        defer { try? fileManager.removeItem(at: staged.url) }
+        try ZipReader(url: source).extractAll(to: staged.url)
+        try staged.createDirectories()
+        var manifest = try Self.validatedManifest(of: staged)
+        if fileManager.fileExists(atPath: packageURL(manifest.id).path) { manifest.id = UUID() }
+        manifest.folderID = folderID
+        manifest.deletedAt = nil
+        try staged.writeManifest(manifest)
+        try fileManager.moveItem(at: staged.url, to: packageURL(manifest.id))
+        return manifest
+    }
+
+    // MARK: Backup
+
+    /// Writes everything — notebooks, imported files, folders and settings — into one file.
+    public func createBackup(
+        at destination: URL, appVersion: String, progress: @Sendable (Double) -> Void = { _ in }
+    ) throws -> BackupInfo {
+        let files = try Self.files(in: root).filter { !$0.path.hasPrefix(".staging/") }
+        let info = BackupInfo(
+            createdAt: .documentNow, appVersion: appVersion, notebookCount: try packageURLs().count,
+            fileCount: files.count, totalBytes: files.reduce(0) { $0 + $1.size })
+        try ZipWriter.create(at: destination) { zip in
+            try zip.add(data: DocumentCoding.encode(info), path: BackupInfo.fileName)
+            var written: Int64 = 0
+            for file in files {
+                try zip.add(file: file.url, path: BackupInfo.contentPrefix + file.path)
+                written += file.size
+                progress(info.totalBytes == 0 ? 1 : Double(written) / Double(info.totalBytes))
+            }
+        }
+        return info
+    }
+
+    /// Checks a backup completely — every checksum, every notebook — without changing the workspace.
+    public func inspectBackup(at source: URL) throws -> BackupInfo {
+        let (staging, info, _) = try stageBackup(source)
+        try? fileManager.removeItem(at: staging)
+        return info
+    }
+
+    /// Restores a backup. Nothing is touched until the whole file has been verified, and no mode
+    /// destroys existing notebooks: see `RestoreMode`.
+    public func restoreBackup(from source: URL, mode: RestoreMode) throws -> RestoreSummary {
+        let (staging, info, packages) = try stageBackup(source)
+        defer { try? fileManager.removeItem(at: staging) }
+        let staged = staging.appendingPathComponent(String(BackupInfo.contentPrefix.dropLast()), isDirectory: true)
+
+        let backupFolders = try (try? Data(contentsOf: staged.appendingPathComponent("library.json"))).map {
+            FolderTree(try SchemaMigrator.library.decode(LibraryFile.self, from: $0).folders)
+        } ?? FolderTree()
+
+        var summary = RestoreSummary()
+        let existing = Dictionary(uniqueKeysWithValues: try packageURLs().compactMap { url -> (UUID, NotebookManifest?)? in
+            guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { return nil }
+            return (id, try? readOrRebuildManifest(at: url))
+        })
+
+        switch mode {
+        case .merge:
+            var folders = try readFolders()
+            for folder in backupFolders.folders { folders.add(folder) }
+            try saveFolders(FolderTree(folders.folders))
+        case .replace:
+            let incoming = Set(packages.map(\.manifest.id))
+            for (id, manifest) in existing where manifest != nil {
+                if manifest?.isDeleted == false { try moveToTrash(id) }
+                if incoming.contains(id) { try rekey(id) }
+                summary.movedToTrash += 1
+            }
+            try saveFolders(backupFolders)
+            if let settings = try? DocumentCoding.decode(
+                AppSettings.self, from: Data(contentsOf: staged.appendingPathComponent("settings.json"))) {
+                try saveSettings(settings)
+                summary.settings = settings
+            }
+        }
+
+        for (package, original) in packages {
+            var manifest = original
+            if fileManager.fileExists(atPath: packageURL(manifest.id).path) {
+                if let current = existing[manifest.id] ?? nil, current.modifiedAt == manifest.modifiedAt {
+                    summary.unchanged += 1
+                    continue
+                }
+                manifest.id = UUID()
+                manifest.title += " (from backup)"
+                summary.addedAsCopy += 1
+            } else {
+                summary.restored += 1
+            }
+            try package.writeManifest(manifest)
+            try fileManager.moveItem(at: package.url, to: packageURL(manifest.id))
+        }
+        summary.backupDate = info.createdAt
+        return summary
+    }
+
+    private func stageBackup(
+        _ source: URL
+    ) throws -> (staging: URL, info: BackupInfo, packages: [(package: NotebookPackage, manifest: NotebookManifest)]) {
+        let zip = try ZipReader(url: source)
+        guard let infoData = try zip.data(at: BackupInfo.fileName),
+              let info = try? DocumentCoding.decode(BackupInfo.self, from: infoData) else {
+            throw NoteEngineError.invalidArchive("this is not a NoteEngine backup.")
+        }
+        guard info.formatVersion <= BackupInfo.currentFormatVersion else {
+            throw NoteEngineError.newerSchema(found: info.formatVersion, supported: BackupInfo.currentFormatVersion)
+        }
+        let staging = try makeStagingDirectory()
+        do {
+            try zip.extractAll(to: staging)
+            let directory = staging.appendingPathComponent(BackupInfo.contentPrefix + "Notebooks", isDirectory: true)
+            let urls = ((try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.pathExtension == NotebookPackage.fileExtension }
+            guard urls.count == info.notebookCount else {
+                throw NoteEngineError.invalidArchive("some notebooks are missing from the backup.")
+            }
+            let packages = try urls.map { url in
+                let package = NotebookPackage(url: url)
+                try package.createDirectories()
+                return (package, try Self.validatedManifest(of: package))
+            }
+            return (staging, info, packages)
+        } catch {
+            try? fileManager.removeItem(at: staging)
+            throw error
+        }
+    }
+
+    /// Gives an existing notebook a new identity so that another one can take its id.
+    private func rekey(_ id: UUID) throws {
+        let fresh = UUID()
+        try fileManager.moveItem(at: packageURL(id), to: packageURL(fresh))
+        try updateManifest(fresh) { _ in }
+    }
+
+    private static func validatedManifest(of package: NotebookPackage) throws -> NotebookManifest {
+        let manifest = try package.readManifest().value
+        let document = try package.readDocument().value
+        for asset in document.assets where !FileManager.default.fileExists(atPath: package.assetURL(asset).path) {
+            throw NoteEngineError.invalidArchive("“\(manifest.title)” is missing \(asset.originalName).")
+        }
+        return manifest
+    }
+
+    // MARK: Storage
+
+    public func storageUsage() throws -> StorageUsage {
+        var usage = StorageUsage()
+        for url in try packageURLs() {
+            let isDeleted = (try? NotebookPackage(url: url).readManifest().value.isDeleted) ?? false
+            for file in try Self.files(in: url) {
+                if isDeleted {
+                    usage.recentlyDeleted += file.size
+                } else if file.path.hasPrefix("ink/") {
+                    usage.handwriting += file.size
+                } else if file.path.hasPrefix("assets/") {
+                    usage.importedFiles += file.size
+                } else {
+                    usage.metadata += file.size
+                }
+            }
+        }
+        return usage
+    }
+
+    // MARK: Paths
+
+    private nonisolated func packageURL(_ id: UUID) -> URL {
+        notebooksDirectory.appendingPathComponent(
+            "\(id.uuidString).\(NotebookPackage.fileExtension)", isDirectory: true)
+    }
+
+    private func package(_ id: UUID) throws -> NotebookPackage {
+        let url = packageURL(id)
+        guard fileManager.fileExists(atPath: url.path) else { throw NoteEngineError.notebookNotFound }
+        return NotebookPackage(url: url)
+    }
+
+    struct FileEntry { let url: URL; let path: String; let size: Int64 }
+
+    /// All regular files below `directory` with `/`-separated relative paths, without internal files.
+    static func files(in directory: URL) throws -> [FileEntry] {
+        guard let enumerator = FileManager.default.enumerator(atPath: directory.path) else { return [] }
+        var result: [FileEntry] = []
+        while let path = enumerator.nextObject() as? String {
+            guard !AtomicFile.isInternal((path as NSString).lastPathComponent) else { continue }
+            let url = directory.appendingPathComponent(path)
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular else { continue }
+            result.append(FileEntry(url: url, path: path, size: (attributes[.size] as? NSNumber)?.int64Value ?? 0))
+        }
+        return result.sorted { $0.path < $1.path }
+    }
+}

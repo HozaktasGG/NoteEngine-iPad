@@ -1,0 +1,71 @@
+# Architecture
+
+## Two layers
+
+| | `NoteEngineCore` | `NoteEngine` app |
+|---|---|---|
+| Contains | Models, file format, storage, backup, layout maths, autosave timing | Interface, PencilKit, PDF rendering, export |
+| May import | Foundation | Everything from Apple |
+| Builds on | Windows, Linux, macOS | macOS with Xcode |
+| Swift mode | 6, strict concurrency | 5 |
+
+Whatever can lose a note belongs in the core, where it can be tested without an iPad.
+
+## Data flow
+
+```
+SwiftUI views ── AppModel ── LibraryModel ──┐
+                    │                       ├── WorkspaceStore (actor) ── files
+NotebookCanvas ── NotebookSession ──────────┘
+ Controller          document, ink, undo, Autosaver
+```
+
+- **`WorkspaceStore`** is the only code that touches workspace files. As an actor it serializes them, so a backup never sees half an operation.
+- **`NotebookSession`** is one open notebook. It outlives its view, so tabs keep position, zoom and undo.
+- **`LibraryModel`** and **`AppModel`** hold interface state. A change is shown after it is on disk; folder edits are shown at once and reverted if saving fails.
+
+## Decisions
+
+### Documents are files; SwiftData holds only what can be rebuilt
+
+The specification suggests SwiftData for metadata. Titles, folders and page structure are stored as JSON next to the notebook instead, and SwiftData keeps PDF search text and reading positions. Reasons: one source of truth, notebooks that stay readable if the database is damaged, simple backups, and storage code that can be tested outside Apple platforms. The database can be deleted at any time without losing a note.
+
+### Undo belongs to the notebook, not to PencilKit
+
+PencilKit registers undo steps with the canvas that was drawn on, but canvases are recycled while scrolling. `NotebookSession` records steps itself. Ink and page changes share one history, and layers in that history are never released from memory.
+
+### Zoom rebuilds the layout
+
+During a pinch UIKit magnifies the views. When it ends, the layout is rebuilt at the new scale, so paper, PDF and ink are sharp. A canvas allocates buffers for its full size, so at high zoom it covers only a window around the visible part of the page (`CanvasWindow`).
+
+### Only nearby pages exist
+
+`PageLayout` finds visible pages by bisection. Views exist for those plus half a screen on each side. Ink is loaded on demand and released again.
+
+### Ink ignores dark mode
+
+PencilKit inverts ink in dark mode. Here paper colour is independent of the app theme, so canvases and exports always use light traits.
+
+## Extending the canvas
+
+A layer holds one ink drawing and a list of `CanvasObject`s. An object has a frame, a rotation, a `type` string and a JSON payload. A new tool in a later phase adds a type, a renderer and an editor; the file format, page model, undo and backup stay as they are. Older builds keep objects they do not recognise.
+
+## What needs a custom engine later
+
+Apple's frameworks do not cover these. They must be built and tested as separate modules.
+
+| Feature | Available from Apple | To be built |
+|---|---|---|
+| Expression parsing, symbolic maths | Nothing | Parser, simplifier, differentiation, exact and approximate results kept apart |
+| Numerical maths | Accelerate for linear algebra | Root finding, integration, error reporting |
+| 2D graphs | Swift Charts plots functions | Implicit curves, intersections, interaction inside a page |
+| 3D graphs | Metal, RealityKit | Surface meshing, axes, picking |
+| Technical drawing | Core Graphics | Snapping, geometric constraint solver |
+| Circuits, free body diagrams | Nothing | Symbol library, connection model, solvers |
+| Handwritten maths | Vision reads text, not equations | Separate recognition subsystem |
+| Layers beyond one ink layer, selection filters | PencilKit lasso within one drawing | Selection across object types |
+
+## Hardware limits
+
+- Hover needs an M2 iPad Pro or newer with a matching Pencil; squeeze needs Apple Pencil Pro and iPadOS 17.5. PencilKit provides hover previews.
+- On-device language models need recent Apple silicon and a newer system version than 17. Phase 5 features must check availability and have a fallback.

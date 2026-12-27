@@ -1,0 +1,10 @@
+// Shared identity and signing. Put personal values into Config/Local.xcconfig (ignored by git):
+//
+//   NOTEENGINE_BUNDLE_ID = com.yourname.noteengine
+//   DEVELOPMENT_TEAM = ABCDE12345
+//
+// Keep the bundle id the same for every build you install. iPadOS treats a different id as a
+// different app with an empty workspace.
+
+NOTEENGINE_BUNDLE_ID = app.noteengine.personal
+#include? "Local.xcconfig"

@@ -1,0 +1,286 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A3D105555D5C960004E927FF /* NoteEngineCore in Frameworks */ = {isa = PBXBuildFile; productRef = E24608F8D7FFBBE925748AAC /* NoteEngineCore */; };
+		9922F304C7AE1952F3BB8EB5 /* NoteEngineCore in Frameworks */ = {isa = PBXBuildFile; productRef = 17790A2879A0FC8E242DFC02 /* NoteEngineCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		4EBAC11AF6E0706DB646DF0C = {isa = PBXContainerItemProxy; containerPortal = 46F86FAA6BBF9AC94A7E4595; proxyType = 1; remoteGlobalIDString = 2848922F0B2F8FA3164B242B; remoteInfo = NoteEngine; };
+		5C4D4DD50CAAC15857657F47 = {isa = PBXContainerItemProxy; containerPortal = 46F86FAA6BBF9AC94A7E4595; proxyType = 1; remoteGlobalIDString = 2848922F0B2F8FA3164B242B; remoteInfo = NoteEngine; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		DEE03B96BE439EFAF168C469 /* NoteEngine.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NoteEngine.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5320E83AA2CB0FB23C1D48DB /* NoteEngineTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NoteEngineTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7CA16E938E3E4BB7301B19AB /* NoteEngineUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NoteEngineUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		06CF9B5775BCF621072FED01 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		707A1B8AA6F495C9BF6658C2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		3905D7917F2B3429490B01CF /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		3E9645A01C2ECBFA655CD115 /* NoteEngine */ = {isa = PBXFileSystemSynchronizedRootGroup; path = NoteEngine; sourceTree = "<group>"; };
+		0BF97A37A06B3CE902359C07 /* NoteEngineTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = NoteEngineTests; sourceTree = "<group>"; };
+		6133D6F5EA901CE4ED6BFA47 /* NoteEngineUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = NoteEngineUITests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BCA58B0B8DD98BC8F13E1D59 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A3D105555D5C960004E927FF, ); runOnlyForDeploymentPostprocessing = 0; };
+		83E9E16C348A659ED32F14EC = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (9922F304C7AE1952F3BB8EB5, ); runOnlyForDeploymentPostprocessing = 0; };
+		ABA60DA0843D44CDD7F0E70D = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		866C0985E67E4B39FCF4B411 = {isa = PBXGroup; children = (3E9645A01C2ECBFA655CD115, 0BF97A37A06B3CE902359C07, 6133D6F5EA901CE4ED6BFA47, 3E6672D1416842720374C26D, 3905D7917F2B3429490B01CF, 069145BC26A5B22B165A3EE0, ); sourceTree = "<group>"; };
+		3E6672D1416842720374C26D /* Config */ = {isa = PBXGroup; children = (06CF9B5775BCF621072FED01, 707A1B8AA6F495C9BF6658C2, ); path = Config; sourceTree = "<group>"; };
+		069145BC26A5B22B165A3EE0 /* Products */ = {isa = PBXGroup; children = (DEE03B96BE439EFAF168C469, 5320E83AA2CB0FB23C1D48DB, 7CA16E938E3E4BB7301B19AB, ); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2848922F0B2F8FA3164B242B /* NoteEngine */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 130F3A721EA01AB390BEE9B1;
+			buildPhases = (13A103207766E65E9997D000, BCA58B0B8DD98BC8F13E1D59, 5FB6489977006E7B72290863, );
+			buildRules = ( );
+			dependencies = ();
+			fileSystemSynchronizedGroups = (3E9645A01C2ECBFA655CD115, );
+			name = NoteEngine;
+			packageProductDependencies = (E24608F8D7FFBBE925748AAC, );
+			productName = NoteEngine;
+			productReference = DEE03B96BE439EFAF168C469;
+			productType = "com.apple.product-type.application";
+		};
+		4FD73B4C4A548685CE7E2D02 /* NoteEngineTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4734F4E34BA0E8E99E547716;
+			buildPhases = (CABA603BFAEAFFFEDE083295, 83E9E16C348A659ED32F14EC, 66875E75CE869B94A2A5F6A9, );
+			buildRules = ( );
+			dependencies = (6DE7A1A553757BAD1990A8A7, );
+			fileSystemSynchronizedGroups = (0BF97A37A06B3CE902359C07, );
+			name = NoteEngineTests;
+			packageProductDependencies = (17790A2879A0FC8E242DFC02, );
+			productName = NoteEngineTests;
+			productReference = 5320E83AA2CB0FB23C1D48DB;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		F3F8D00F0F08DD997CCA63BB /* NoteEngineUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C00E79408F9B214007C96546;
+			buildPhases = (564A408323C21C755BCE2F8B, ABA60DA0843D44CDD7F0E70D, 5989215EEE05F9E6AEF7A10B, );
+			buildRules = ( );
+			dependencies = (8ED999616D8C6831F7A285DE, );
+			fileSystemSynchronizedGroups = (6133D6F5EA901CE4ED6BFA47, );
+			name = NoteEngineUITests;
+			packageProductDependencies = ();
+			productName = NoteEngineUITests;
+			productReference = 7CA16E938E3E4BB7301B19AB;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					4FD73B4C4A548685CE7E2D02 = {TestTargetID = 2848922F0B2F8FA3164B242B; };
+					F3F8D00F0F08DD997CCA63BB = {TestTargetID = 2848922F0B2F8FA3164B242B; };
+				};
+			};
+			buildConfigurationList = 24DF83E70DFC898B71CD8E2E;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, );
+			mainGroup = 866C0985E67E4B39FCF4B411;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (A46A1BCE0B67C45BEC8F435B, );
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 069145BC26A5B22B165A3EE0;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (2848922F0B2F8FA3164B242B, 4FD73B4C4A548685CE7E2D02, F3F8D00F0F08DD997CCA63BB, );
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		5FB6489977006E7B72290863 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		66875E75CE869B94A2A5F6A9 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		5989215EEE05F9E6AEF7A10B = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		13A103207766E65E9997D000 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		CABA603BFAEAFFFEDE083295 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		564A408323C21C755BCE2F8B = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		6DE7A1A553757BAD1990A8A7 = {isa = PBXTargetDependency; target = 2848922F0B2F8FA3164B242B; targetProxy = 4EBAC11AF6E0706DB646DF0C; };
+		8ED999616D8C6831F7A285DE = {isa = PBXTargetDependency; target = 2848922F0B2F8FA3164B242B; targetProxy = 5C4D4DD50CAAC15857657F47; };
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		59233E4D684FB5A1A72525B8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 06CF9B5775BCF621072FED01 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 0.1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		8D5ED1041709BB7FC1DE2B10 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 06CF9B5775BCF621072FED01 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 0.1.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4B50DA4D5FF9C5E27766AC45 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = NoteEngine;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NOTEENGINE_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+			};
+			name = Debug;
+		};
+		35251B2EA842867C26A30490 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = NoteEngine;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NOTEENGINE_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+			};
+			name = Release;
+		};
+		D81D3008279E2B2BB59CFB14 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NOTEENGINE_BUNDLE_ID).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NoteEngine.app/NoteEngine";
+			};
+			name = Debug;
+		};
+		109013BB19667351B3C02341 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NOTEENGINE_BUNDLE_ID).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NoteEngine.app/NoteEngine";
+			};
+			name = Release;
+		};
+		55CDECC6CF41844C0693C781 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NOTEENGINE_BUNDLE_ID).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = NoteEngine;
+			};
+			name = Debug;
+		};
+		561708C826AA30B32E28C5B9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NOTEENGINE_BUNDLE_ID).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = NoteEngine;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		24DF83E70DFC898B71CD8E2E = {isa = XCConfigurationList; buildConfigurations = (59233E4D684FB5A1A72525B8, 8D5ED1041709BB7FC1DE2B10, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		130F3A721EA01AB390BEE9B1 = {isa = XCConfigurationList; buildConfigurations = (4B50DA4D5FF9C5E27766AC45, 35251B2EA842867C26A30490, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		4734F4E34BA0E8E99E547716 = {isa = XCConfigurationList; buildConfigurations = (D81D3008279E2B2BB59CFB14, 109013BB19667351B3C02341, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		C00E79408F9B214007C96546 = {isa = XCConfigurationList; buildConfigurations = (55CDECC6CF41844C0693C781, 561708C826AA30B32E28C5B9, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A46A1BCE0B67C45BEC8F435B /* XCLocalSwiftPackageReference "Packages/NoteEngineCore" */ = {isa = XCLocalSwiftPackageReference; relativePath = Packages/NoteEngineCore; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E24608F8D7FFBBE925748AAC /* NoteEngineCore */ = {isa = XCSwiftPackageProductDependency; productName = NoteEngineCore; };
+		17790A2879A0FC8E242DFC02 /* NoteEngineCore */ = {isa = XCSwiftPackageProductDependency; productName = NoteEngineCore; };
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}

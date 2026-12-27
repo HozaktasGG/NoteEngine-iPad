@@ -10,6 +10,7 @@ final class PageBackgroundView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
+        isOpaque = false // Tiles that are not drawn yet show the paper colour instead of black.
         tiledLayer.levelsOfDetail = 1
         tiledLayer.levelsOfDetailBias = 0
         NotificationCenter.default.addObserver(

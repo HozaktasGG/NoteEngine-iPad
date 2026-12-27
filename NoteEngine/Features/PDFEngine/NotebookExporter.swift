@@ -13,7 +13,9 @@ struct NotebookExporter {
 
     /// A flattened PDF with paper or original pages, plus handwriting.
     func annotatedPDF(of notebook: NotebookManifest, progress: @Sendable (Double) -> Void) async throws -> URL {
+        Trace.log("exporter start")
         let opened = try await store.readNotebook(notebook.id)
+        Trace.log("exporter read notebook")
         let url = try TemporaryFiles.url(named: notebook.title, extension: "pdf")
         guard let context = CGContext(url as CFURL, mediaBox: nil, nil) else {
             throw NoteEngineError.fileOperation("cannot create the PDF")
@@ -22,8 +24,10 @@ struct NotebookExporter {
         for (index, page) in opened.document.pages.enumerated() {
             try Task.checkCancellation()
             let drawings = try await drawings(of: page, in: notebook.id)
+            Trace.log("exporter ink \(index)")
             let content = content(of: page, in: opened)
             await content.prepare()
+            Trace.log("exporter prepared \(index)")
             autoreleasepool {
                 var box = CGRect(x: 0, y: 0, width: page.size.width, height: page.size.height)
                 context.beginPage(mediaBox: &box)
@@ -34,6 +38,7 @@ struct NotebookExporter {
                     layers: page.layers, drawings: drawings, size: page.size, scale: Self.inkScale, in: context)
                 context.endPage()
             }
+            Trace.log("exporter drawn \(index)")
             progress(Double(index + 1) / Double(opened.document.pages.count))
         }
         return url

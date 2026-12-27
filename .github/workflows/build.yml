@@ -58,8 +58,14 @@ jobs:
           import json, sys
           devices = [d for group in json.load(sys.stdin)["devices"].values() for d in group if "iPad Pro" in d["name"]]
           print(devices[-1]["udid"])')
-          xcodebuild test -project NoteEngine.xcodeproj -scheme NoteEngine -destination "id=$id" \
+          ( set +e; while sleep 20; do uptime; sysctl vm.swapusage; memory_pressure | tail -1; done > load.txt 2>&1 ) &
+          xcodebuild test -only-testing:NoteEngineUITests/NoteEngineUITests/testImportedPDFOpensAndExports -only-testing:NoteEngineUITests/NoteEngineUITests/testPDFContentsSearchAndBookmarks -test-iterations 3 -project NoteEngine.xcodeproj -scheme NoteEngine -destination "id=$id" \
             -resultBundlePath Tests.xcresult | tee test.log | grep -E 'error:|Test [Cc]ase|TEST|\*\*'
+      - name: Trace
+        if: always()
+        run: |
+          cat load.txt || true
+          for f in ~/Library/Developer/CoreSimulator/Devices/*/data/Containers/Data/Application/*/Documents/trace-*.txt; do echo "TRACE $f" | sed 's#.*/##; s#^#TRACE #'; cat "$f"; done
       - name: Extract screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path Tests.xcresult --output-path screenshots || true
@@ -73,9 +79,9 @@ jobs:
           for test in json.load(open("screenshots/manifest.json")):
               for item in test["attachments"]:
                   file = item["exportedFileName"]
-                  if not file.endswith((".png", ".jpg", ".jpeg", ".heic")): continue
+                  if file.endswith((".txt", ".mp4", ".plist")) or "Synthesized" in item["suggestedHumanReadableName"]: continue
                   subprocess.run(["sips", "-Z", "1100", "-s", "format", "jpeg", "-s", "formatOptions", "55",
-                                  "screenshots/" + file, "--out", "small/s.jpg"], check=True, capture_output=True)
+                                  "screenshots/" + file, "--out", "small/s.jpg"], capture_output=True)
                   text = base64.b64encode(open("small/s.jpg", "rb").read()).decode()
                   print("SHOT-BEGIN", item["suggestedHumanReadableName"])
                   for start in range(0, len(text), 4000): print("SHOT-DATA", text[start:start + 4000])

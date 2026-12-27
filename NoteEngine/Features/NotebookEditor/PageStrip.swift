@@ -19,6 +19,7 @@ struct PageThumbnail: View {
             // Wait for a pause in writing before refreshing a thumbnail that is already shown.
             if image != nil { try? await Task.sleep(for: .milliseconds(700)) }
             guard !Task.isCancelled else { return }
+            Trace.log("strip task")
             let key = session.thumbnailKey(for: page)
             let drawings = await session.visibleInk(of: page)
             let rendered = await model.thumbnails.page(

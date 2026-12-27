@@ -65,10 +65,27 @@ jobs:
           devices = [d for group in json.load(sys.stdin)["devices"].values() for d in group if "iPad Pro" in d["name"]]
           print(devices[-1]["udid"])')
           xcodebuild test -project NoteEngine.xcodeproj -scheme NoteEngine -destination "id=$id" \
-            -resultBundlePath Tests.xcresult | tee test.log | grep -E 'error:|Test [Cc]ase|TEST|\*\*'
+            -resultBundlePath Tests.xcresult | tee test.log | grep -E 'error:|Test [Cc]ase|TEST|DIAG|\*\*'
       - name: Extract screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path Tests.xcresult --output-path screenshots || true
+      # For reviewers who can read logs but not download artifacts. Opt in with [screenshots].
+      - name: Print screenshots
+        if: always() && contains(github.event.head_commit.message, '[screenshots]')
+        run: |
+          mkdir -p small
+          python3 - <<'PY'
+          import base64, json, subprocess
+          for test in json.load(open("screenshots/manifest.json")):
+              for item in test["attachments"]:
+                  file = item["exportedFileName"]
+                  if not file.endswith((".png", ".jpg", ".jpeg", ".heic")): continue
+                  subprocess.run(["sips", "-Z", "1100", "-s", "format", "jpeg", "-s", "formatOptions", "55",
+                                  "screenshots/" + file, "--out", "small/s.jpg"], check=True, capture_output=True)
+                  text = base64.b64encode(open("small/s.jpg", "rb").read()).decode()
+                  print("SHOT-BEGIN", item["suggestedHumanReadableName"])
+                  for start in range(0, len(text), 4000): print("SHOT-DATA", text[start:start + 4000])
+          PY
       - if: always()
         uses: actions/upload-artifact@v4
         with:

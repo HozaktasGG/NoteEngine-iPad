@@ -75,10 +75,67 @@ final class NoteEngineUITests: XCTestCase {
         waitFor(element("tab-Sample Lecture"))
         XCTAssertTrue(app.descendants(matching: .any)["Page 1 of 3"].firstMatch.waitForExistence(timeout: 10))
         capture("PDF")
-        app.buttons["Export"].firstMatch.tap()
+        let export = app.buttons["Export"].firstMatch
+        for name in ["Undo", "Export", "More", "New tab", "Hide notebook list", "Add page"] {
+            for button in app.buttons.matching(identifier: name).allElementsBoundByIndex + app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex {
+                print("DIAG \(name) hittable=\(button.isHittable) enabled=\(button.isEnabled) frame=\(button.frame)")
+            }
+        }
+        export.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        print("DIAG menu opened by touch: \(app.buttons["Annotated PDF"].firstMatch.waitForExistence(timeout: 5))")
+        capture("Export menu")
         app.buttons["Annotated PDF"].firstMatch.tap()
         waitFor(app.otherElements["ActivityListView"].firstMatch)
         capture("Share sheet")
+    }
+
+    /// The whole path of a stroke: touch, PencilKit, undo history, file, reopening.
+    func testDrawWithFingerUndoAndReopen() {
+        app.launch()
+        app.buttons["Settings"].firstMatch.tap()
+        let toggle = app.switches["Draw with finger"].firstMatch
+        waitFor(toggle)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        app.buttons["Home"].firstMatch.tap()
+        createNotebook("Sketch", using: app.buttons["New notebook"].firstMatch)
+
+        let undo = app.buttons["Undo"].firstMatch
+        XCTAssertFalse(undo.isEnabled)
+        let canvas = element("page-canvas")
+        waitFor(canvas)
+        func draw(_ from: CGVector, _ to: CGVector) {
+            canvas.coordinate(withNormalizedOffset: from).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: to))
+        }
+        draw(CGVector(dx: 0.2, dy: 0.2), CGVector(dx: 0.7, dy: 0.3))
+        XCTAssertTrue(undo.waitForEnabled(timeout: 5), "The stroke did not reach the undo history")
+        element("tool-highlighter").tap()
+        draw(CGVector(dx: 0.2, dy: 0.35), CGVector(dx: 0.7, dy: 0.35))
+        capture("Drawing")
+        undo.tap()
+        undo.tap()
+        XCTAssertFalse(undo.isEnabled)
+        app.buttons["Redo"].firstMatch.tap()
+        capture("Drawing after undo and redo")
+
+        app.buttons["Close Sketch"].firstMatch.tap()
+        let item = element("notebook-Sketch")
+        waitFor(item)
+        capture("Library with thumbnail")
+        item.tap()
+        waitFor(element("page-canvas"))
+        capture("Drawing reopened")
+    }
+
+    func testPortraitLayout() {
+        app.launch()
+        createNotebook("Portrait", using: app.buttons["New notebook"].firstMatch)
+        XCUIDevice.shared.orientation = .portrait
+        waitFor(app.buttons["Show sidebar"].firstMatch)
+        capture("Portrait")
+        app.buttons["Show sidebar"].firstMatch.tap()
+        waitFor(app.buttons["Settings"].firstMatch)
+        capture("Portrait with sidebar")
     }
 
     func testSettingsAndBackupCreation() {
@@ -91,5 +148,12 @@ final class NoteEngineUITests: XCTestCase {
         backup.tap()
         // The system "move" dialog appears once the backup file has been written.
         XCTAssertTrue(app.buttons["Move"].firstMatch.waitForExistence(timeout: 20) || app.navigationBars.count > 1)
+    }
+}
+
+private extension XCUIElement {
+    func waitForEnabled(timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: self)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 }

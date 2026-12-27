@@ -46,14 +46,19 @@ final class PDFSource: @unchecked Sendable {
             context.interpolationQuality = .high
             context.drawPDFPage(page)
             context.restoreGState()
-            guard let overlay = annotations.page(at: pageIndex) else { return }
-            context.saveGState()
-            context.translateBy(x: 0, y: target.height)
-            context.scaleBy(x: 1, y: -1)
-            context.concatenate(
-                overlay.getDrawingTransform(.mediaBox, rect: target, rotate: Int32(rotation), preserveAspectRatio: true))
-            context.drawPDFPage(overlay)
-            context.restoreGState()
+            for overlay in annotations.pages(at: pageIndex) {
+                context.saveGState()
+                context.translateBy(x: 0, y: target.height)
+                context.scaleBy(x: 1, y: -1)
+                context.concatenate(overlay.page.getDrawingTransform(
+                    .mediaBox, rect: target, rotate: Int32(rotation), preserveAspectRatio: true))
+                context.setBlendMode(overlay.isHighlight ? .multiply : .normal)
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                context.setBlendMode(.normal)
+                context.drawPDFPage(overlay.page)
+                context.endTransparencyLayer()
+                context.restoreGState()
+            }
         }
     }
 

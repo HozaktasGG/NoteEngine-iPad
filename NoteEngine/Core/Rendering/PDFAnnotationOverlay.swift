@@ -19,13 +19,22 @@ final class PDFAnnotationOverlay: @unchecked Sendable {
     private var isLoaded = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var overlay: CGPDFDocument?
-    /// Page of the source PDF → page number in the overlay.
-    private var numbers: [Int: Int] = [:]
+    /// Page of the source PDF → its pages in the overlay. Highlights have a page of their own, because
+    /// they must tint the text below them instead of covering it.
+    private var entries: [Int: [Entry]] = [:]
+
+    private struct Entry {
+        let number: Int
+        let isHighlight: Bool
+    }
 
     init(url: URL) { self.url = url }
 
-    func page(at index: Int) -> CGPDFPage? {
-        lock.withLock { numbers[index].flatMap { overlay?.page(at: $0) } }
+    /// Back to front.
+    func pages(at index: Int) -> [(page: CGPDFPage, isHighlight: Bool)] {
+        lock.withLock {
+            (entries[index] ?? []).compactMap { entry in overlay?.page(at: entry.number).map { ($0, entry.isHighlight) } }
+        }
     }
 
     func load() {
@@ -35,10 +44,10 @@ final class PDFAnnotationOverlay: @unchecked Sendable {
         }
         guard isFirst else { return }
         Self.queue.async { [self] in
-            let (data, numbers) = Self.render(url)
+            let (data, entries) = Self.render(url)
             let waiting = lock.withLock {
                 overlay = data.flatMap { CGDataProvider(data: $0 as CFData) }.flatMap { CGPDFDocument($0) }
-                self.numbers = numbers
+                self.entries = entries
                 isLoaded = true
                 defer { self.waiting = [] }
                 return self.waiting
@@ -61,14 +70,15 @@ final class PDFAnnotationOverlay: @unchecked Sendable {
         }
     }
 
-    private static func render(_ url: URL) -> (data: Data?, numbers: [Int: Int]) {
+    private static func render(_ url: URL) -> (data: Data?, entries: [Int: [Entry]]) {
         let annotated = pagesWithAnnotations(url)
         guard !annotated.isEmpty, let document = PDFDocument(url: url) else { return (nil, [:]) }
         let data = NSMutableData()
         guard let consumer = CGDataConsumer(data: data), let context = CGContext(consumer: consumer, mediaBox: nil, nil) else {
             return (nil, [:])
         }
-        var numbers: [Int: Int] = [:]
+        var entries: [Int: [Entry]] = [:]
+        var count = 0
         for index in annotated {
             autoreleasepool {
                 // Links and closed pop-up notes have no appearance of their own.
@@ -77,21 +87,26 @@ final class PDFAnnotationOverlay: @unchecked Sendable {
                 guard !visible.isEmpty else { return }
                 var box = CGRect(origin: .zero, size: page.bounds(for: .cropBox).size)
                 if page.rotation % 180 != 0 { box.size = CGSize(width: box.height, height: box.width) }
-                context.beginPage(mediaBox: &box)
-                UIGraphicsPushContext(context)
-                for annotation in visible {
-                    context.saveGState()
-                    // PDFKit applies the crop offset and rotation of the page itself.
-                    annotation.draw(with: .cropBox, in: context)
-                    context.restoreGState()
+                for isHighlight in [true, false] {
+                    let group = visible.filter { ($0.type == "Highlight") == isHighlight }
+                    guard !group.isEmpty else { continue }
+                    context.beginPage(mediaBox: &box)
+                    UIGraphicsPushContext(context)
+                    for annotation in group {
+                        context.saveGState()
+                        // PDFKit applies the crop offset and rotation of the page itself.
+                        annotation.draw(with: .cropBox, in: context)
+                        context.restoreGState()
+                    }
+                    UIGraphicsPopContext()
+                    context.endPage()
+                    count += 1
+                    entries[index, default: []].append(Entry(number: count, isHighlight: isHighlight))
                 }
-                UIGraphicsPopContext()
-                context.endPage()
-                numbers[index] = numbers.count + 1
             }
         }
         context.closePDF()
-        return numbers.isEmpty ? (nil, [:]) : (data as Data, numbers)
+        return entries.isEmpty ? (nil, [:]) : (data as Data, entries)
     }
 
     /// Most PDFs have none. Finding that out does not need PDFKit.

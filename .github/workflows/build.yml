@@ -63,7 +63,17 @@ jobs:
             -resultBundlePath Tests.xcresult | tee test.log | grep -E 'error:|Test [Cc]ase|TEST|\*\*'
       - name: Samples
         if: always()
-        run: for f in $(ls sample-*.txt); do echo "SAMPLE $f"; sed -n '/^Call graph/,/^Total number/p' $f | grep -vE '^ *$' | cut -c1-230 | grep -E 'Thread_|PDF|NoteEngine|wait|lock|draw' | head -150; done
+        run: |
+          python3 - <<'PY'
+          import glob, re
+          for f in sorted(glob.glob("sample-*.txt")):
+              text = open(f, errors="replace").read()
+              print("SAMPLE", f)
+              body = text[text.find("Call graph"):text.find("Total number")]
+              for thread in re.split(r"\n(?=    \d+ Thread_)", body):
+                  if re.search("DocumentCoding|PDFSource|ThumbnailService|Exporter|PDFAnnot|extractText|PageBackgroundView", thread):
+                      print("\n".join(line[:260] for line in thread.split("\n")[:90]))
+          PY
       - name: Extract screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path Tests.xcresult --output-path screenshots || true

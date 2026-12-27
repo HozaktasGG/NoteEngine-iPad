@@ -7,7 +7,6 @@ import os
 /// all drawing goes through a lock; tiles and thumbnails render on background threads.
 final class PDFSource: @unchecked Sendable {
     private let document: CGPDFDocument
-    private let url: URL
     private let annotations: PDFAnnotationOverlay
     private let lock = NSLock()
 
@@ -17,7 +16,6 @@ final class PDFSource: @unchecked Sendable {
         if document.isEncrypted, !document.isUnlocked, !document.unlockWithPassword("") { return nil }
         guard document.numberOfPages > 0 else { return nil }
         self.document = document
-        self.url = url
         annotations = PDFAnnotationOverlay(url: url)
     }
 

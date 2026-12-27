@@ -13,7 +13,7 @@ final class NoteEngineUITests: XCTestCase {
     }
 
     private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -25,6 +25,11 @@ final class NoteEngineUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) did not appear", file: file, line: line)
     }
 
+    private func printFocus(_ moment: String) {
+        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).allElementsBoundByIndex
+        print("DIAG \(moment): keyboards=\(app.keyboards.count) focus=\(focused.map { "\($0.elementType.rawValue)/\($0.identifier)/\($0.label)" })")
+    }
+
     private func createNotebook(_ title: String, using button: XCUIElement) {
         waitFor(button)
         button.tap()
@@ -32,6 +37,7 @@ final class NoteEngineUITests: XCTestCase {
         waitFor(field)
         field.tap()
         field.typeText(title)
+        capture("New notebook")
         element("create-notebook").tap()
         waitFor(element("tab-\(title)"))
     }
@@ -76,13 +82,11 @@ final class NoteEngineUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Page 1 of 3"].firstMatch.waitForExistence(timeout: 10))
         capture("PDF")
         let export = app.buttons["Export"].firstMatch
-        for name in ["Undo", "Export", "More", "New tab", "Hide notebook list", "Add page"] {
-            for button in app.buttons.matching(identifier: name).allElementsBoundByIndex + app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex {
-                print("DIAG \(name) hittable=\(button.isHittable) enabled=\(button.isEnabled) frame=\(button.frame)")
-            }
-        }
+        printFocus("before")
+        print("DIAG hittable: \(["Export", "More", "New tab"].map { app.buttons[$0].firstMatch.isHittable })")
         export.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        print("DIAG menu opened by touch: \(app.buttons["Annotated PDF"].firstMatch.waitForExistence(timeout: 5))")
+        waitFor(app.buttons["Annotated PDF"].firstMatch)
+        printFocus("after")
         capture("Export menu")
         app.buttons["Annotated PDF"].firstMatch.tap()
         waitFor(app.otherElements["ActivityListView"].firstMatch)
@@ -141,6 +145,12 @@ final class NoteEngineUITests: XCTestCase {
     func testSettingsAndBackupCreation() {
         app.launch()
         createNotebook("Gears", using: app.buttons["New notebook"].firstMatch)
+        app.buttons["Settings"].firstMatch.tap()
+        app.buttons["Light"].firstMatch.tap()
+        capture("Settings, light")
+        app.buttons["My Notes"].firstMatch.tap()
+        waitFor(element("page-canvas"))
+        capture("Editor, light")
         app.buttons["Settings"].firstMatch.tap()
         let backup = element("create-backup")
         for _ in 0..<4 where !(backup.exists && backup.isHittable) { app.swipeUp() }

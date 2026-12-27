@@ -30,7 +30,7 @@ struct EditorToolbar: View {
             IconButton(title: "Redo", systemImage: "arrow.uturn.forward") { session.redo() }
                 .disabled(!session.canRedo)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-            Menu { ExportButtons(notebook: session.manifest, pageID: session.currentPage.id) } label: { menuIcon("square.and.arrow.up") }
+            Menu { ExportButtons(notebook: session.manifest, pageID: session.currentPage.id) } label: { MenuIcon(systemImage: "square.and.arrow.up") }
                 .accessibilityLabel("Export")
             moreMenu
         }
@@ -38,10 +38,6 @@ struct EditorToolbar: View {
         .frame(height: 50)
         .background(Theme.elevated)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-    }
-
-    private func menuIcon(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text).frame(width: 36, height: 36)
     }
 
     // MARK: Tools
@@ -115,7 +111,7 @@ struct EditorToolbar: View {
                 Toggle("Page strip", systemImage: "rectangle.bottomthird.inset.filled", isOn: $model.settings.showsPageStrip)
                 Toggle("Draw with finger", systemImage: "hand.draw", isOn: $model.settings.allowsFingerDrawing)
             }
-        } label: { menuIcon("ellipsis") }
+        } label: { MenuIcon(systemImage: "ellipsis") }
         .accessibilityLabel("More")
         .popover(isPresented: $isEditingPaper) { PaperEditor(session: session) }
     }

@@ -107,6 +107,7 @@ struct PageStrip: View {
                     .font(.footnote.weight(.medium).monospacedDigit())
                     .foregroundStyle(Theme.text)
                     .frame(width: 56, height: 36)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Zoom, \(Int((session.scale * 100).rounded())) percent")
             IconButton(title: "Zoom in", systemImage: "plus") { session.canvas?.zoom(by: 1.25) }

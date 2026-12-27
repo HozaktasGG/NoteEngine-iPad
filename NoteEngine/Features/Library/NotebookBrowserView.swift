@@ -96,9 +96,7 @@ struct NotebookBrowserView: View {
             }
             Divider()
             Button("Select", systemImage: "checkmark.circle") { isSelecting = true }
-        } label: {
-            Image(systemName: "arrow.up.arrow.down").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text).frame(width: 36, height: 36)
-        }
+        } label: { MenuIcon(systemImage: "arrow.up.arrow.down") }
         .accessibilityLabel("Sort and view options")
     }
 

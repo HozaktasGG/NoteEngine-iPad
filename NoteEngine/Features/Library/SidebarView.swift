@@ -9,8 +9,8 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 LogoMark()
-                Text("NoteEngine").font(.title3.weight(.semibold)).foregroundStyle(Theme.text)
-                Spacer()
+                Text("NoteEngine").font(.title3.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
                 IconButton(title: "Hide sidebar", systemImage: "sidebar.left") { model.isSidebarVisible = false }
             }
             .padding(.leading, 18)
@@ -191,9 +191,9 @@ private struct PlannedRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: feature.systemImage).font(.system(size: 16, weight: .medium)).frame(width: 24)
-            Text(feature.title).font(.subheadline).lineLimit(1)
+            Text(feature.title).font(.subheadline).lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 0)
-            Text("Phase \(feature.phase)").font(.caption2)
+            Text("Phase \(feature.phase)").font(.caption2).fixedSize()
         }
         .foregroundStyle(Theme.secondaryText.opacity(0.7))
         .padding(.horizontal, 8)

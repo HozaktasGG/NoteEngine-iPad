@@ -9,36 +9,39 @@ struct SettingsView: View {
         @Bindable var model = model
         NavigationStack {
             Form {
-                Section("Appearance") {
-                    Picker("Theme", selection: $model.settings.theme) {
-                        ForEach(AppTheme.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    HStack(spacing: 10) {
-                        Text("Accent color")
-                        Spacer()
-                        ForEach(AppSettings.accents, id: \.self) { color in
-                            ColorDot(color: color, isSelected: model.settings.accent == color, size: 24) { model.settings.accent = color }
+                Group {
+                    Section("Appearance") {
+                        Picker("Theme", selection: $model.settings.theme) {
+                            ForEach(AppTheme.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        HStack(spacing: 10) {
+                            Text("Accent color")
+                            Spacer()
+                            ForEach(AppSettings.accents, id: \.self) { color in
+                                ColorDot(color: color, isSelected: model.settings.accent == color, size: 24) { model.settings.accent = color }
+                            }
                         }
                     }
+                    Section {
+                        Toggle("Draw with finger", isOn: $model.settings.allowsFingerDrawing)
+                    } header: {
+                        Text("Apple Pencil")
+                    } footer: {
+                        Text("Off: fingers scroll and only Apple Pencil draws. On: one finger draws and two fingers scroll. Double tap and squeeze follow the choice in Settings › Apple Pencil.")
+                    }
+                    Section("New notebooks") {
+                        PageSizePicker(size: $model.settings.defaultPageSize)
+                        PaperPicker(paper: $model.settings.defaultPaper)
+                    }
+                    BackupSection()
+                    storage
+                    Section("About") {
+                        LabeledContent("Version", value: "\(AppInfo.version) (\(AppInfo.build))")
+                        LabeledContent("Privacy", value: "No account, no network access")
+                    }
                 }
-                Section {
-                    Toggle("Draw with finger", isOn: $model.settings.allowsFingerDrawing)
-                } header: {
-                    Text("Apple Pencil")
-                } footer: {
-                    Text("Off: fingers scroll and only Apple Pencil draws. On: one finger draws and two fingers scroll. Double tap and squeeze follow the choice in Settings › Apple Pencil.")
-                }
-                Section("New notebooks") {
-                    PageSizePicker(size: $model.settings.defaultPageSize)
-                    PaperPicker(paper: $model.settings.defaultPaper)
-                }
-                BackupSection()
-                storage
-                Section("About") {
-                    LabeledContent("Version", value: "\(AppInfo.version) (\(AppInfo.build))")
-                    LabeledContent("Privacy", value: "No account, no network access")
-                }
+                .listRowBackground(Theme.elevated)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background.ignoresSafeArea())

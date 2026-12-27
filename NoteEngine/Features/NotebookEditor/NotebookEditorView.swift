@@ -87,9 +87,7 @@ struct EditorTabBar: View {
                 Button("Reopen closed tab", systemImage: "arrow.counterclockwise") { Task { await model.reopenClosedTab() } }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(!model.canReopenTab)
-            } label: {
-                Image(systemName: "plus").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text).frame(width: 36, height: 36)
-            }
+            } label: { MenuIcon(systemImage: "plus") }
             .accessibilityLabel("New tab")
         }
         .padding(.horizontal, 10)

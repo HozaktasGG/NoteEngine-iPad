@@ -35,6 +35,19 @@ struct IconButton: View {
     }
 }
 
+/// Label of a menu in a toolbar, with the same size and touch target as `IconButton`.
+struct MenuIcon: View {
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(Theme.text)
+            .frame(width: 36, height: 36)
+            .contentShape(Rectangle().inset(by: -4))
+    }
+}
+
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.accent) private var accent
 

@@ -6,10 +6,11 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @State private var dialogs = LibraryDialogs()
-    @AppStorage("sidebarWidth") private var sidebarWidth = 236.0
+    @AppStorage("sidebarWidth") private var sidebarWidth = 250.0
     @AppStorage("browserWidth") private var browserWidth = 268.0
 
-    private static let compactWidth: CGFloat = 1000
+    /// Between a 13" iPad in portrait (1032) and the smallest full-screen landscape width (1080).
+    private static let compactWidth: CGFloat = 1050
 
     var body: some View {
         @Bindable var model = model

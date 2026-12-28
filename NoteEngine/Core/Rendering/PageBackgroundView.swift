@@ -1,5 +1,8 @@
 import NoteEngineCore
 import UIKit
+import os
+
+let tileLog = OSAllocatedUnfairLock(initialState: [(Double, CGRect)]())
 
 /// Lies below the tiles: the whole page as one small image. The system drops tiles when memory gets
 /// tight and draws them again later, and at a new zoom all are new. Until then the page is a little
@@ -119,6 +122,7 @@ final class PageBackgroundView: UIView {
 
         override func draw(in context: CGContext) {
             guard let state else { return }
+            tileLog.withLock { $0.append((CACurrentMediaTime(), context.boundingBoxOfClipPath)) }
             context.scaleBy(x: state.scale, y: state.scale)
             PageRenderer.drawBackground(state.content, clip: context.boundingBoxOfClipPath, in: context)
         }

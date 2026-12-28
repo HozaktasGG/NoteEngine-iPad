@@ -28,7 +28,7 @@ Basic tabs were moved up from Phase 2 because the editor layout depends on them.
 | Storage core | Unit tests pass with Swift 6.1 on Linux, on every push |
 | Crash safety | Process killed 180 times while writing; workspace intact every time |
 | Large backups | 5.4 GB backup written and verified |
-| iPad app | Builds with Xcode 16.4. Unit and interface tests pass on an iPad Pro 13-inch simulator, on every push: drawing, undo, reopening, layers, version history, PDF import, search, bookmarks and export, backup creation, tabs, portrait |
+| iPad app | Builds with Xcode 16.4. Unit and interface tests pass on an iPad Pro 13-inch simulator, on every push: drawing, undo, reopening, layers, version history, PDF import, search, bookmarks and export, cutting out questions, split workspace, movable objects, toolbar position, backup creation, tabs, portrait |
 | Import and restore through the system file picker | Not tested automatically; the code behind both is |
 | Pencil latency, palm rejection, pinch zoom, three-finger undo, memory, large PDFs | **Not tested; needs a real iPad** |
 
@@ -42,7 +42,9 @@ First checks on a real iPad:
 6. All of it in airplane mode
 7. Backup, delete the app, reinstall, restore
 8. Two layers with different opacity, writing on the lower one, zooming in
-9. Exporting a long annotated PDF. On overloaded build machines this once took over a minute; on an iPad it should take seconds
+9. Split workspace: writing on one side while the other scrolls, moving the divider, rotating the iPad
+10. Moving and resizing a clip with finger and Pencil
+11. Exporting a long annotated PDF. On overloaded build machines this once took over a minute; on an iPad it should take seconds
 
 ## Phase 2: advanced editor
 

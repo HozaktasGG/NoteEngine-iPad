@@ -316,7 +316,8 @@ final class NotebookSession: Identifiable {
     /// Adds ink and objects to the active layer of the visible page and selects them.
     /// - Parameter place: turns the frame of the content and the page size into its new position
     func add(_ ink: PKDrawing, _ objects: [CanvasObject], assets: [AssetRecord], frame: CGRect, place: (Page, CGPoint) -> CGPoint) async -> Bool {
-        let center = canvas?.visibleCenter ?? (currentPageIndex, CGPoint(x: currentPage.size.width / 2, y: currentPage.size.height / 2))
+        let center: (page: Int, point: CGPoint) = canvas?.visibleCenter
+            ?? (currentPageIndex, CGPoint(x: currentPage.size.width / 2, y: currentPage.size.height / 2))
         guard document.pages.indices.contains(center.page) else { return false }
         let page = document.pages[center.page]
         guard page.activeLayer.isVisible, !page.activeLayer.isLocked else {

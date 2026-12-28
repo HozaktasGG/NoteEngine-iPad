@@ -147,6 +147,63 @@ final class NoteEngineUITests: XCTestCase {
         capture("Layers undone")
     }
 
+    /// Lecture on one side, exercises on the other: the workflow the split view is made for.
+    func testCutOutQuestionAndSplitView() {
+        app.launchArguments.append("-importSamplePDF")
+        app.launch()
+        waitFor(element("tab-Sample Lecture"))
+        app.buttons["Cut out question"].firstMatch.tap()
+        waitFor(app.buttons["Cancel"].firstMatch)
+        let region = element("region-selection")
+        waitFor(region)
+        region.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.05))
+            .press(forDuration: 0.1, thenDragTo: region.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.2)))
+        waitFor(element("clip-add"))
+        capture("Cut out sheet")
+        element("clip-add").tap()
+        waitFor(element("toast-open-beside"))
+        element("toast-open-beside").tap()
+        waitFor(element("pane-Sample Lecture"))
+        waitFor(element("pane-Sample Lecture – Exercises"))
+        capture("Split view")
+
+        // The toolbar now belongs to the exercises on the right.
+        XCTAssertTrue(element("tab-Sample Lecture – Exercises").isSelected)
+        element("tool-objects").tap()
+        let right = app.descendants(matching: .any).matching(identifier: "page-canvas").allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX }!
+        right.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.08)).tap()
+        waitFor(app.buttons["Go to source"].firstMatch)
+        capture("Object selected")
+        app.buttons["Duplicate object"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Undo"].firstMatch.waitForEnabled(timeout: 5))
+        let selected = element("selected-object")
+        selected.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: selected.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 2.5)))
+        capture("Object moved")
+
+        app.buttons["Close Sample Lecture side"].firstMatch.tap()
+        XCTAssertTrue(element("pane-Sample Lecture").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element("tab-Sample Lecture – Exercises").isSelected)
+    }
+
+    func testToolbarOnTheRight() {
+        app.launch()
+        app.buttons["Settings"].firstMatch.tap()
+        waitFor(app.buttons["Right"].firstMatch)
+        app.buttons["Right"].firstMatch.tap()
+        let fountain = app.switches["Fountain pen"].firstMatch
+        for _ in 0..<4 where !(fountain.exists && fountain.isHittable) { app.swipeUp() }
+        fountain.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertEqual(fountain.value as? String, "0")
+        capture("Toolbar settings")
+        app.buttons["Home"].firstMatch.tap()
+        createNotebook("Left-handed", using: app.buttons["New notebook"].firstMatch)
+        waitFor(element("tool-ballpoint"))
+        XCTAssertFalse(element("tool-fountain").exists)
+        XCTAssertGreaterThan(element("tool-ballpoint").frame.minX, app.frame.width * 0.9)
+        capture("Toolbar on the right")
+    }
+
     func testVersionHistory() {
         openDrawableNotebook("Notes")
         draw(CGVector(dx: 0.1, dy: 0.2), CGVector(dx: 0.6, dy: 0.2))

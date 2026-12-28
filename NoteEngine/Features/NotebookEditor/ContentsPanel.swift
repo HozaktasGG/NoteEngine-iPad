@@ -17,7 +17,7 @@ struct ContentsPanel: View {
     private enum Tab: String, CaseIterable { case bookmarks = "Bookmarks", outline = "Contents", search = "Search" }
 
     /// The PDF the notebook was made from. Notebooks without one have only bookmarks.
-    private var asset: AssetRecord? { session.document.assets.first { $0.fileName.hasSuffix(".pdf") } }
+    private var asset: AssetRecord? { session.document.sourcePDF }
 
     var body: some View {
         VStack(spacing: 0) {

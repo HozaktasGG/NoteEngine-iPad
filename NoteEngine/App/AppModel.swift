@@ -15,6 +15,13 @@ struct AppAlert: Identifiable {
     let message: String
 }
 
+struct Toast: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    let notebookID: UUID
+    let page: Int
+}
+
 /// A running operation that blocks the interface (backup, restore, export, import).
 struct BlockingActivity: Equatable {
     var title: String
@@ -31,7 +38,11 @@ final class AppModel {
 
     var destination = Destination.home
     private(set) var tabs: [NotebookSession] = []
-    private(set) var activeTabID: UUID?
+    /// Notebooks on screen: one, or two side by side.
+    private(set) var panes: [UUID] = []
+    private var focusedPane = 0
+    /// The notebook that toolbar, menus and keyboard shortcuts act on.
+    var activeTabID: UUID? { panes.indices.contains(focusedPane) ? panes[focusedPane] : panes.first }
     private var closedTabs: [UUID] = []
 
     var isSidebarVisible = true
@@ -41,6 +52,10 @@ final class AppModel {
     var alert: AppAlert?
     private(set) var activity: BlockingActivity?
     var sharedFile: SharedFile?
+    /// Confirms something that happened out of sight, with a way to get there.
+    var toast: Toast?
+    /// Where the last clip went; offered first for the next one.
+    private(set) var lastClipTarget: UUID?
     var isCreatingNotebook = false
     var isImporting = false
 
@@ -83,6 +98,8 @@ final class AppModel {
     // MARK: Navigation
 
     var activeSession: NotebookSession? { tabs.first { $0.id == activeTabID } }
+    var visibleSessions: [NotebookSession] { panes.compactMap { id in tabs.first { $0.id == id } } }
+    var isSplit: Bool { panes.count == 2 }
 
     func showLibrary(_ scope: LibraryScope) {
         destination = .library
@@ -95,9 +112,10 @@ final class AppModel {
 
     // MARK: Tabs
 
-    func open(_ id: UUID, page: Int? = nil) async {
+    /// - Parameter beside: shows the notebook next to the current one instead of replacing it.
+    func open(_ id: UUID, page: Int? = nil, beside: Bool = false) async {
         if tabs.contains(where: { $0.id == id }) {
-            activate(id)
+            activate(id, beside: beside)
             if let page, let session = activeSession {
                 session.currentPageIndex = page
                 if let canvas = session.canvas {
@@ -111,13 +129,13 @@ final class AppModel {
         do {
             let opened = try await store.openNotebook(id)
             // A second tap while the notebook was loading must not open it twice.
-            guard !tabs.contains(where: { $0.id == id }) else { return activate(id) }
+            guard !tabs.contains(where: { $0.id == id }) else { return activate(id, beside: beside) }
             let remembered = try? await library.index.position(of: id)
             let session = makeSession(opened, page: page ?? remembered ?? 0)
-            guard !tabs.contains(where: { $0.id == id }) else { return activate(id) }
+            guard !tabs.contains(where: { $0.id == id }) else { return activate(id, beside: beside) }
             tabs.append(session)
             closedTabs.removeAll { $0 == id }
-            activate(id)
+            activate(id, beside: beside)
             if opened.wasRecovered {
                 alert = AppAlert(
                     title: "Notebook recovered",
@@ -155,11 +173,40 @@ final class AppModel {
         }
     }
 
-    func activate(_ id: UUID) {
-        activeTabID = id
+    func activate(_ id: UUID, beside: Bool = false) {
+        if let pane = panes.firstIndex(of: id) {
+            focusedPane = pane
+        } else if beside, let current = activeTabID {
+            panes = [current, id]
+            focusedPane = 1
+            isBrowserVisible = false // Two pages need the width.
+        } else if panes.isEmpty {
+            panes = [id]
+            focusedPane = 0
+        } else {
+            panes[focusedPane] = id
+        }
         destination = .library
         library.noteOpened(id)
         rememberPosition(of: id)
+    }
+
+    /// A touch in one half of the split workspace makes it the active one.
+    func focus(_ id: UUID) {
+        if let pane = panes.firstIndex(of: id), pane != focusedPane { focusedPane = pane }
+    }
+
+    /// Leaves the split workspace. The notebook that goes away stays open as a tab.
+    func closeSplit(keeping id: UUID? = nil) {
+        guard isSplit, let kept = id ?? activeTabID else { return }
+        panes = [kept]
+        focusedPane = 0
+    }
+
+    func swapPanes() {
+        guard isSplit else { return }
+        panes.reverse()
+        focusedPane = 1 - focusedPane
     }
 
     func close(_ id: UUID) async {
@@ -177,8 +224,12 @@ final class AppModel {
         guard let current = tabs.firstIndex(where: { $0.id == id }) else { return }
         tabs.remove(at: current)
         closedTabs.append(id)
-        if activeTabID == id {
-            activeTabID = tabs.indices.contains(current) ? tabs[current].id : tabs.last?.id
+        guard let pane = panes.firstIndex(of: id) else { return }
+        panes.remove(at: pane)
+        focusedPane = 0
+        if panes.isEmpty {
+            let next = tabs.indices.contains(current) ? tabs[current].id : tabs.last?.id
+            panes = next.map { [$0] } ?? []
             isFullScreen = false
         }
     }
@@ -313,6 +364,83 @@ final class AppModel {
     private func updateProgress(_ progress: Double) {
         // A late report must not bring the overlay back.
         if activity != nil { activity?.progress = progress }
+    }
+
+    // MARK: Clips
+
+    enum ClipTarget: Hashable {
+        case notebook(UUID)
+        case newNotebook(title: String)
+    }
+
+    /// Cuts an area out of a PDF page and puts it on a new page of a notebook, with room for the
+    /// solution below it.
+    func insertClip(_ region: PageRegion, of session: NotebookSession, into target: ClipTarget, addsBlankPage: Bool) async -> Bool {
+        guard let index = session.document.pageIndex(of: region.pageID) else { return false }
+        let page = session.document.pages[index], source = session.manifest
+        activity = BlockingActivity(title: "Cutting out")
+        defer { activity = nil }
+        do {
+            let (file, size) = try await PDFClipper.makeClip(
+                of: page, area: region.rect, named: "\(source.title) page \(index + 1)"
+            ) { id in session.document.assets.first { $0.id == id }.flatMap(session.assetURL) }
+            defer { try? FileManager.default.removeItem(at: file) }
+            let makeClip: @Sendable (UUID) -> PDFClip = { asset in
+                PDFClip(
+                    assetID: asset, sourceNotebookID: source.id, sourcePageID: page.id, sourceTitle: source.title,
+                    sourcePageNumber: index + 1)
+            }
+
+            let id: UUID
+            var isNew = false
+            switch target {
+            case .notebook(let existing):
+                id = existing
+            case .newNotebook(let title):
+                let notebook = try await store.createNotebook(
+                    title: title, folderID: source.folderID, paper: settings.defaultPaper, pageSize: settings.defaultPageSize)
+                library.add(notebook)
+                id = notebook.id
+                isNew = true
+            }
+
+            var pageIndex: Int
+            if let open = tabs.first(where: { $0.id == id }) {
+                let asset = try await store.addAsset(from: file, originalName: file.lastPathComponent, to: id)
+                // In the lecture itself, the exercise goes right behind its page.
+                pageIndex = open.insertPage(
+                    with: makeClip(asset.id), asset: asset, size: size, at: open === session ? index + 1 : nil, addsBlankPage: addsBlankPage)
+            } else {
+                let manifest = try await store.insertPage(
+                    withClip: file, size: size, into: id, addsBlankPage: addsBlankPage, replacesFirstPage: isNew, clip: makeClip)
+                library.replace(manifest)
+                pageIndex = manifest.pageCount - (addsBlankPage ? 2 : 1)
+            }
+            lastClipTarget = id
+            toast = Toast(text: "Added to “\(library.notebook(id)?.title ?? "notebook")”", notebookID: id, page: pageIndex)
+            return true
+        } catch {
+            show(error, title: "The area could not be cut out")
+            return false
+        }
+    }
+
+    /// Goes back to the page a clip was taken from.
+    func openSource(of clip: PDFClip) async {
+        guard library.notebook(clip.sourceNotebookID)?.isDeleted == false else {
+            alert = AppAlert(
+                title: "Source not available", message: "“\(clip.sourceTitle)” was deleted or is on another device. The clip itself is complete.")
+            return
+        }
+        // The clip stays on screen: the source opens beside it, or replaces the other half.
+        if isSplit && !panes.contains(clip.sourceNotebookID) { focusedPane = 1 - focusedPane }
+        await open(clip.sourceNotebookID, beside: !isSplit && activeTabID != clip.sourceNotebookID)
+        guard let session = tabs.first(where: { $0.id == clip.sourceNotebookID }),
+              let page = session.document.pageIndex(of: clip.sourcePageID) else {
+            alert = AppAlert(title: "Page not found", message: "The page was removed from “\(clip.sourceTitle)”.")
+            return
+        }
+        await open(session.id, page: page)
     }
 
     // MARK: Backup

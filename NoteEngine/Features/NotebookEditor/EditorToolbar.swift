@@ -6,8 +6,6 @@ struct EditorToolbar: View {
     @Binding var tools: ToolSettings
     @Binding var isShowingPages: Bool
     @Environment(AppModel.self) private var model
-    @State private var styledPen: PenKind?
-    @State private var isEditingEraser = false
     @State private var isEditingPaper = false
     @State private var isShowingLayers = false
     @State private var isShowingContents = false
@@ -15,18 +13,14 @@ struct EditorToolbar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) {
-                    ForEach(PenKind.allCases, id: \.self) { penButton($0) }
-                    eraserButton
-                    IconButton(title: "Lasso", systemImage: "lasso", isSelected: tools.selected == .lasso) { tools.select(.lasso) }
-                        .accessibilityIdentifier("tool-lasso")
-                    ToolbarDivider()
-                    swatches
+            if model.settings.toolbar.edge == .top {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    WritingTools(tools: $tools, layout: model.settings.toolbar, axis: .horizontal).padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
+                ToolbarDivider()
+            } else {
+                Spacer(minLength: 0)
             }
-            ToolbarDivider()
             IconButton(title: "Undo", systemImage: "arrow.uturn.backward") { session.undo() }
                 .disabled(!session.canUndo)
                 .keyboardShortcut("z", modifiers: .command)
@@ -41,6 +35,12 @@ struct EditorToolbar: View {
             }
             .popover(isPresented: $isShowingContents) { ContentsPanel(session: session) }
             .keyboardShortcut("f", modifiers: .command)
+            if session.document.sourcePDF != nil {
+                IconButton(title: "Cut out question", systemImage: "crop", isSelected: session.isSelectingRegion) {
+                    session.isSelectingRegion.toggle()
+                }
+                .disabled(session.currentPage.background.pdfAssetID == nil && !session.isSelectingRegion)
+            }
             Menu { ExportButtons(notebook: session.manifest, pageID: session.currentPage.id) } label: { MenuIcon(systemImage: "square.and.arrow.up") }
                 .accessibilityLabel("Export")
             moreMenu
@@ -51,7 +51,63 @@ struct EditorToolbar: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
     }
 
-    // MARK: Tools
+    // MARK: Page and view actions
+
+    private var moreMenu: some View {
+        @Bindable var model = model
+        let page = session.currentPage
+        return Menu {
+            Section("Page \(session.currentPageIndex + 1)") {
+                Button("Paper…", systemImage: "squareshape.split.3x3") { isEditingPaper = true }
+                Button("Rotate", systemImage: "rotate.right") { Task { await session.rotatePage(page.id) } }
+                Button("Duplicate", systemImage: "plus.square.on.square") { Task { await session.duplicatePage(page.id) } }
+                Button("Delete", systemImage: "trash", role: .destructive) { session.deletePages([page.id]) }
+            }
+            Section {
+                Button("All pages", systemImage: "square.grid.3x3") { isShowingPages = true }
+                Button("Version history", systemImage: "clock.arrow.circlepath") { isShowingHistory = true }
+                Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.isFullScreen = true }
+                Toggle("Page strip", systemImage: "rectangle.bottomthird.inset.filled", isOn: $model.settings.showsPageStrip)
+                Toggle("Draw with finger", systemImage: "hand.draw", isOn: $model.settings.allowsFingerDrawing)
+            }
+        } label: { MenuIcon(systemImage: "ellipsis") }
+        .accessibilityLabel("More")
+        .popover(isPresented: $isEditingPaper) { PaperEditor(session: session) }
+        .sheet(isPresented: $isShowingHistory) { VersionHistoryView(session: session) }
+    }
+}
+
+/// Pens, eraser, lasso, object tool and colours, in the user's order. Horizontal in the toolbar,
+/// vertical beside the page.
+struct WritingTools: View {
+    @Binding var tools: ToolSettings
+    let layout: ToolbarLayout
+    let axis: Axis
+    @State private var styledPen: PenKind?
+    @State private var isEditingEraser = false
+
+    var body: some View {
+        let stack = axis == .horizontal ? AnyLayout(HStackLayout(spacing: 2)) : AnyLayout(VStackLayout(spacing: 6))
+        stack {
+            ForEach(layout.visible, id: \.self) { button($0) }
+            if axis == .horizontal {
+                ToolbarDivider()
+            } else {
+                Rectangle().fill(Theme.border).frame(width: 26, height: 1).padding(.vertical, 4)
+            }
+            swatches
+        }
+    }
+
+    @ViewBuilder private func button(_ item: ToolbarTool) -> some View {
+        switch item.tool {
+        case .pen(let kind): penButton(kind)
+        case .eraser: eraserButton
+        case .lasso, .objects:
+            IconButton(title: item.displayName, systemImage: item.systemImage, isSelected: tools.selected == item.tool) { tools.select(item.tool) }
+                .accessibilityIdentifier("tool-\(item.rawValue)")
+        }
+    }
 
     /// Tapping a pen selects it; tapping the selected pen opens its settings.
     private func penButton(_ kind: PenKind) -> some View {
@@ -103,30 +159,16 @@ struct EditorToolbar: View {
             }
         }
     }
+}
 
-    // MARK: Page and view actions
-
-    private var moreMenu: some View {
-        @Bindable var model = model
-        let page = session.currentPage
-        return Menu {
-            Section("Page \(session.currentPageIndex + 1)") {
-                Button("Paper…", systemImage: "squareshape.split.3x3") { isEditingPaper = true }
-                Button("Rotate", systemImage: "rotate.right") { Task { await session.rotatePage(page.id) } }
-                Button("Duplicate", systemImage: "plus.square.on.square") { Task { await session.duplicatePage(page.id) } }
-                Button("Delete", systemImage: "trash", role: .destructive) { session.deletePages([page.id]) }
-            }
-            Section {
-                Button("All pages", systemImage: "square.grid.3x3") { isShowingPages = true }
-                Button("Version history", systemImage: "clock.arrow.circlepath") { isShowingHistory = true }
-                Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.isFullScreen = true }
-                Toggle("Page strip", systemImage: "rectangle.bottomthird.inset.filled", isOn: $model.settings.showsPageStrip)
-                Toggle("Draw with finger", systemImage: "hand.draw", isOn: $model.settings.allowsFingerDrawing)
-            }
-        } label: { MenuIcon(systemImage: "ellipsis") }
-        .accessibilityLabel("More")
-        .popover(isPresented: $isEditingPaper) { PaperEditor(session: session) }
-        .sheet(isPresented: $isShowingHistory) { VersionHistoryView(session: session) }
+extension ToolbarTool {
+    var systemImage: String {
+        switch tool {
+        case .pen(let kind): kind.systemImage
+        case .eraser: "eraser"
+        case .lasso: "lasso"
+        case .objects: "rectangle.and.hand.point.up.left"
+        }
     }
 }
 

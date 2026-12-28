@@ -88,7 +88,7 @@ final class PDFSourceCache: @unchecked Sendable {
     static let shared = PDFSourceCache()
     private let cache = NSCache<NSURL, PDFSource>()
 
-    private init() { cache.countLimit = 6 }
+    private init() { cache.countLimit = 32 }
 
     func source(for url: URL) -> PDFSource? {
         if let cached = cache.object(forKey: url as NSURL) { return cached }

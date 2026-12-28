@@ -25,6 +25,7 @@ struct RootView: View {
                 model.isBrowserVisible = !isCompact
             }
         }
+        .overlay(alignment: .bottom) { ToastView() }
         .overlay { ActivityOverlay(activity: model.activity) }
         .persistentSystemOverlays(model.isFullScreen ? .hidden : .automatic)
         .statusBarHidden(model.isFullScreen)
@@ -112,8 +113,8 @@ struct RootView: View {
         case .settings:
             SettingsView()
         case .library:
-            if let session = model.activeSession {
-                NotebookEditorView(session: session)
+            if model.activeSession != nil {
+                EditorView()
             } else {
                 NotebookBrowserView(style: .full)
             }
@@ -136,6 +137,43 @@ private struct Drawer<Content: View>: View {
                 .shadow(color: Color.black.opacity(0.3), radius: 18)
                 .transition(.move(edge: .leading))
         }
+    }
+}
+
+private struct ToastView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        ZStack {
+            if let toast = model.toast {
+                HStack(spacing: 16) {
+                    Label(toast.text, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.text).lineLimit(1)
+                    Button("Open") { open(toast, beside: false) }.accessibilityIdentifier("toast-open")
+                    if model.activeSession != nil && model.activeTabID != toast.notebookID && !model.isSplit {
+                        Button("Open beside") { open(toast, beside: true) }.accessibilityIdentifier("toast-open-beside")
+                    }
+                }
+                .fontWeight(.semibold)
+                .font(.subheadline)
+                .foregroundStyle(accent)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(Capsule().fill(Theme.elevated).shadow(color: Color.black.opacity(0.35), radius: 14, y: 4))
+                .padding(.bottom, 112)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .task(id: toast.id) {
+                    try? await Task.sleep(for: .seconds(8))
+                    if !Task.isCancelled, model.toast == toast { model.toast = nil }
+                }
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: model.toast)
+    }
+
+    private func open(_ toast: Toast, beside: Bool) {
+        model.toast = nil
+        Task { await model.open(toast.notebookID, page: toast.page, beside: beside) }
     }
 }
 

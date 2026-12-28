@@ -17,6 +17,11 @@ final class NotebookCanvasController: UIViewController {
     private var allowsFingerDrawing: Bool
     /// Changes to the selected tool made with Apple Pencil gestures.
     var onToolsChange: ((ToolSettings) -> Void)?
+    /// A touch anywhere on the canvas, for choosing the active half of a split workspace.
+    var onTouch: (() -> Void)?
+    var onOpenSource: ((PDFClip) -> Void)?
+    private var isSelectingRegion = false
+    private var selectedObject: UUID?
 
     private let scrollView = UIScrollView()
     private let contentView = UIView()
@@ -61,6 +66,8 @@ final class NotebookCanvasController: UIViewController {
         view.addInteraction(pencil)
         addUndoSwipe(.left, action: #selector(undoSwiped))
         addUndoSwipe(.right, action: #selector(redoSwiped))
+        let touch = TouchDownRecognizer { [weak self] in self?.onTouch?() }
+        view.addGestureRecognizer(touch)
         applyInputMode()
         session.canvas = self
     }
@@ -98,16 +105,26 @@ final class NotebookCanvasController: UIViewController {
         }
     }
 
-    func update(tools: ToolSettings, allowsFingerDrawing: Bool) {
+    func update(tools: ToolSettings, allowsFingerDrawing: Bool, isSelectingRegion: Bool) {
+        let oldMode = mode
+        self.isSelectingRegion = isSelectingRegion
         if self.tools != tools {
             self.tools = tools
             let tool = InkTools.tool(for: tools)
             for pageView in pageViews.values { pageView.canvas.tool = tool }
         }
+        if mode != oldMode { selectObject(nil) }
         if self.allowsFingerDrawing != allowsFingerDrawing {
             self.allowsFingerDrawing = allowsFingerDrawing
             applyInputMode()
         }
+    }
+
+    private var mode: CanvasMode { isSelectingRegion ? .region : tools.selected == .objects ? .objects : .ink }
+
+    private func selectObject(_ id: UUID?) {
+        selectedObject = id
+        for pageView in pageViews.values { pageView.show(mode, selectedObject: id) }
     }
 
     private func applyInputMode() {
@@ -225,6 +242,27 @@ final class NotebookCanvasController: UIViewController {
         pageView.onEdit = { [session] layerID, drawing, previous in
             session.commit(drawing, for: layerID, replacing: previous)
         }
+        pageView.objects.onSelect = { [weak self] id in self?.selectObject(id) }
+        pageView.objects.onChange = { [weak self, weak pageView] object in
+            guard let page = pageView?.page else { return }
+            self?.session.updateObject(object, onPage: page.id)
+        }
+        pageView.objects.onAction = { [weak self, weak pageView] action, object in
+            guard let self, let page = pageView?.page else { return }
+            switch action {
+            case .delete:
+                selectObject(nil)
+                session.deleteObject(object.id, onPage: page.id)
+            case .duplicate:
+                if let copy = session.duplicateObject(object.id, onPage: page.id) { selectObject(copy) }
+            case .openSource:
+                if let clip = PDFClip(object) { onOpenSource?(clip) }
+            }
+        }
+        pageView.region.onSelect = { [weak self, weak pageView] rect in
+            guard let page = pageView?.page else { return }
+            self?.session.selectedRegion = PageRegion(pageID: page.id, rect: rect)
+        }
         return pageView
     }
 
@@ -240,6 +278,7 @@ final class NotebookCanvasController: UIViewController {
         pageView.configure(page: page, content: session.backgroundContent(of: page), scale: layout.scale)
         pageView.canvas.tool = InkTools.tool(for: tools)
         pageView.canvas.drawingPolicy = drawingPolicy
+        pageView.show(mode, selectedObject: selectedObject)
         pageView.layoutIfNeeded()
         if hasChangedLayers { loadInk(of: page, into: pageView) }
     }

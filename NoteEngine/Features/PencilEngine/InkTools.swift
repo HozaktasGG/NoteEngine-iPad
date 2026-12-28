@@ -14,7 +14,7 @@ enum InkTools {
             case .object: return PKEraserTool(.vector)
             case .partial: return PKEraserTool(.fixedWidthBitmap, width: settings.eraserWidth)
             }
-        case .lasso:
+        case .lasso, .objects: // Objects are handled above the canvas, which gets no touches then.
             return PKLassoTool()
         }
     }

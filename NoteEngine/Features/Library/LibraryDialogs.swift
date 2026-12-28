@@ -75,6 +75,9 @@ struct NotebookMenu: View {
         } else {
             if let notebook = notebooks.first, notebooks.count == 1 {
                 Button("Open", systemImage: "book") { Task { await model.open(notebook.id) } }
+                if model.activeTabID != nil && !model.panes.contains(notebook.id) {
+                    Button("Open side by side", systemImage: "rectangle.split.2x1") { Task { await model.open(notebook.id, beside: true) } }
+                }
                 Button("Rename…", systemImage: "pencil") { dialogs.renaming = notebook }
                 Button(
                     notebook.isFavorite ? "Remove from Favorites" : "Add to Favorites",

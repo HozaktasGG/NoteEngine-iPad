@@ -30,8 +30,8 @@ struct NotebookExporter {
                 context.translateBy(x: 0, y: box.height)
                 context.scaleBy(x: 1, y: -1)
                 PageRenderer.drawBackground(content, clip: box, in: context)
-                PageRenderer.drawInk(
-                    layers: page.layers, drawings: drawings, size: page.size, scale: Self.inkScale, in: context)
+                PageRenderer.drawLayers(
+                    page.layers, drawings: drawings, content: content, scale: Self.inkScale, in: context)
                 context.endPage()
             }
             progress(Double(index + 1) / Double(opened.document.pages.count))
@@ -57,7 +57,7 @@ struct NotebookExporter {
     /// The untouched file the notebook was created from.
     func originalPDF(of notebook: NotebookManifest) async throws -> URL {
         let opened = try await store.readNotebook(notebook.id)
-        guard let asset = opened.document.assets.first(where: { $0.fileName.hasSuffix(".pdf") }) else {
+        guard let asset = opened.document.sourcePDF else {
             throw NoteEngineError.invalidPDF
         }
         let url = try TemporaryFiles.url(

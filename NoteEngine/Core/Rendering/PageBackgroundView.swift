@@ -27,8 +27,23 @@ final class PageBackgroundView: UIView {
 
     func show(_ content: PageBackgroundContent, scale: Double) {
         let state = TiledLayer.State(content: content, scale: scale)
-        guard tiledLayer.state != state else { return }
+        guard let previous = tiledLayer.state, previous.scale == scale, previous.content.isSamePage(as: content) else {
+            return showNewPage(state)
+        }
+        guard previous != state else { return }
+        // Only objects changed. Redraw where they are and were, so the rest of the page stays still.
         tiledLayer.state = state
+        for object in previous.content.bottomLayer.objects + content.bottomLayer.objects {
+            let reach = hypot(object.width, object.height) / 2 + 2
+            tiledLayer.setNeedsDisplay(CGRect(
+                x: (object.x + object.width / 2 - reach) * scale, y: (object.y + object.height / 2 - reach) * scale,
+                width: reach * 2 * scale, height: reach * 2 * scale))
+        }
+    }
+
+    private func showNewPage(_ state: TiledLayer.State) {
+        tiledLayer.state = state
+        let content = state.content
         backgroundColor = content.baseColor
         tiledLayer.contents = nil
         tiledLayer.setNeedsDisplay()

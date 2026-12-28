@@ -99,13 +99,18 @@ struct PageStrip: View {
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 
+    /// In a split workspace the shortcuts belong to the active half.
+    private func shortcut(_ key: KeyEquivalent) -> KeyboardShortcut? {
+        session.id == model.activeTabID ? KeyboardShortcut(key, modifiers: .command) : nil
+    }
+
     private var zoomControls: some View {
         HStack(spacing: 0) {
             IconButton(title: "Zoom out", systemImage: "minus") { session.canvas?.zoom(by: 1 / 1.25) }
-                .keyboardShortcut("-", modifiers: .command)
+                .keyboardShortcut(shortcut("-"))
             Menu {
-                Button("Fit width") { session.canvas?.zoomToFitWidth() }.keyboardShortcut("0", modifiers: .command)
-                Button("Fit page") { session.canvas?.zoomToFitPage() }.keyboardShortcut("9", modifiers: .command)
+                Button("Fit width") { session.canvas?.zoomToFitWidth() }.keyboardShortcut(shortcut("0"))
+                Button("Fit page") { session.canvas?.zoomToFitPage() }.keyboardShortcut(shortcut("9"))
                 Button("100 %") { session.canvas?.zoom(by: 1 / session.scale) }
             } label: {
                 Text("\(Int((session.scale * 100).rounded())) %")
@@ -116,7 +121,7 @@ struct PageStrip: View {
             }
             .accessibilityLabel("Zoom, \(Int((session.scale * 100).rounded())) percent")
             IconButton(title: "Zoom in", systemImage: "plus") { session.canvas?.zoom(by: 1.25) }
-                .keyboardShortcut("=", modifiers: .command)
+                .keyboardShortcut(shortcut("="))
         }
         .background(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous).fill(Theme.elevated))
     }

@@ -54,7 +54,10 @@ public enum EraserMode: String, Hashable, Sendable, Codable, CaseIterable {
 public enum EditorTool: Hashable, Sendable, Codable {
     case pen(PenKind)
     case eraser
+    /// Selects ink.
     case lasso
+    /// Selects, moves and resizes objects such as PDF clips.
+    case objects
 }
 
 /// The toolbar state. Every pen remembers its own style.

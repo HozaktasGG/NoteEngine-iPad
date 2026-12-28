@@ -30,6 +30,7 @@ struct SettingsView: View {
                     } footer: {
                         Text("Off: fingers scroll and only Apple Pencil draws. On: one finger draws and two fingers scroll. Double tap and squeeze follow the choice in Settings › Apple Pencil.")
                     }
+                    toolbarSection
                     Section("New notebooks") {
                         PageSizePicker(size: $model.settings.defaultPageSize)
                         PaperPicker(paper: $model.settings.defaultPaper)
@@ -55,6 +56,37 @@ struct SettingsView: View {
             }
         }
         .task(id: model.library.notebooks) { usage = try? await model.store.storageUsage() }
+    }
+
+    private var toolbarSection: some View {
+        @Bindable var model = model
+        return Section {
+            Picker("Position", selection: $model.settings.toolbar.edge) {
+                ForEach(ToolbarEdge.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("toolbar-position")
+            ForEach(model.settings.toolbar.order, id: \.self) { tool in
+                let isVisible = !model.settings.toolbar.hidden.contains(tool)
+                Toggle(isOn: Binding(get: { isVisible }, set: { show in
+                    model.settings.toolbar.setHidden(!show, tool)
+                    // The active tool must stay reachable.
+                    let visible = model.settings.toolbar.visible
+                    if !visible.contains(where: { $0.tool == model.settings.tools.selected }) { model.settings.tools.select(visible[0].tool) }
+                })) {
+                    Label(tool.displayName, systemImage: tool.systemImage)
+                }
+                .disabled(isVisible && model.settings.toolbar.visible.count == 1)
+            }
+            .onMove { source, destination in
+                guard let from = source.first else { return }
+                model.settings.toolbar.move(model.settings.toolbar.order[from], to: destination > from ? destination - 1 : destination)
+            }
+        } header: {
+            Text("Writing tools")
+        } footer: {
+            Text("Hold and drag a tool to change its place. If you write with your left hand, tools on the right stay clear of your arm.")
+        }
     }
 
     private var storage: some View {

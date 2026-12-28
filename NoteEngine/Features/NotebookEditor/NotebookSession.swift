@@ -16,6 +16,13 @@ protocol CanvasControlling: AnyObject {
     func reveal(_ areas: [CGRect], onPage index: Int)
 }
 
+/// An area of a page, in page coordinates.
+struct PageRegion: Identifiable, Equatable {
+    let id = UUID()
+    let pageID: UUID
+    let rect: CGRect
+}
+
 /// One open notebook: the live document, its ink, undo history and autosave. Outlives the canvas
 /// view, so switching tabs keeps position, zoom and undo.
 @MainActor
@@ -34,6 +41,9 @@ final class NotebookSession: Identifiable {
     /// Shown once as an alert.
     var notice: String?
     var currentPageIndex = 0
+    /// The next drag across a PDF page chooses the area to cut out.
+    var isSelectingRegion = false
+    var selectedRegion: PageRegion?
     /// Zoom, 1 = 100 %.
     var scale = 1.0
 
@@ -247,6 +257,25 @@ final class NotebookSession: Identifiable {
     private func editCurrentPage(_ change: (inout Page) -> Void) {
         let id = currentPage.id
         edit { $0.updatePage(id, change) }
+    }
+
+    // MARK: Objects
+
+    func updateObject(_ object: CanvasObject, onPage id: UUID) { edit { $0.updatePage(id) { $0.updateObject(object.id) { $0 = object } } } }
+
+    func deleteObject(_ objectID: UUID, onPage id: UUID) { edit { $0.updatePage(id) { $0.deleteObject(objectID) } } }
+
+    func duplicateObject(_ objectID: UUID, onPage id: UUID) -> UUID? {
+        var copy: UUID?
+        edit { $0.updatePage(id) { copy = $0.duplicateObject(objectID) } }
+        return copy
+    }
+
+    /// Adds a page with a clip whose file is already among the assets.
+    func insertPage(with clip: PDFClip, asset: AssetRecord, size: PageSize, at index: Int?, addsBlankPage: Bool) -> Int {
+        var result = 0
+        edit { result = $0.insertPage(with: clip, asset: asset, size: size, at: index, addsBlankPage: addsBlankPage) }
+        return result
     }
 
     // MARK: Bookmarks

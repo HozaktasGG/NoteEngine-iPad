@@ -238,6 +238,41 @@ public actor WorkspaceStore {
         NotebookPackage(url: packageURL(id)).assetURL(asset)
     }
 
+    // MARK: Clips
+
+    /// Copies a file into a notebook's assets. It takes effect once a saved document lists the record.
+    public func addAsset(from source: URL, originalName: String, to id: UUID) throws -> AssetRecord {
+        let package = try package(id)
+        try package.createDirectories()
+        let asset = AssetRecord(fileExtension: source.pathExtension.lowercased(), originalName: originalName)
+        // Copied under a temporary name, so an interrupted copy never looks like an asset.
+        let temporary = package.assetsDirectory.appendingPathComponent(AtomicFile.temporaryPrefix + asset.fileName)
+        do {
+            try fileManager.copyItem(at: source, to: temporary)
+            try fileManager.moveItem(at: temporary, to: package.assetURL(asset))
+        } catch {
+            try? fileManager.removeItem(at: temporary)
+            throw error
+        }
+        return asset
+    }
+
+    /// Adds a page with a clip to a notebook that no editor has open.
+    /// - Parameters:
+    ///   - replacesFirstPage: removes the empty page a new notebook starts with
+    ///   - clip: receives the id under which the file was stored
+    public func insertPage(
+        withClip file: URL, size: PageSize, into id: UUID, addsBlankPage: Bool, replacesFirstPage: Bool = false,
+        clip: @Sendable (UUID) -> PDFClip
+    ) throws -> NotebookManifest {
+        let asset = try addAsset(from: file, originalName: file.lastPathComponent, to: id)
+        var document = try readNotebook(id).document
+        document.insertPage(with: clip(asset.id), asset: asset, size: size, addsBlankPage: addsBlankPage)
+        if replacesFirstPage { document.deletePages([document.pages[0].id]) }
+        try createVersion(of: id, reason: .automatic)
+        return try save(notebook: id, document: document, ink: [:])
+    }
+
     // MARK: Version history
 
     /// Newest first.

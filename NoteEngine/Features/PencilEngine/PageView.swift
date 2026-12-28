@@ -14,6 +14,9 @@ final class PageView: UIView {
     private var otherDrawings: [UUID: PKDrawing] = [:]
     private var layerRendering: Task<Void, Never>?
     private var cover: UIView?
+    private var content: PageBackgroundContent?
+    let objects = ObjectEditingView(frame: .zero)
+    let region = RegionSelectionView(frame: .zero)
     private let damageLabel = UILabel()
     private var canvasWindow: CGRect?
     private var scale = 1.0
@@ -41,7 +44,7 @@ final class PageView: UIView {
         damageLabel.textAlignment = .center
         damageLabel.numberOfLines = 0
         damageLabel.isHidden = true
-        for view in [background, lowerLayers, canvas, upperLayers, damageLabel] { addSubview(view) }
+        for view in [background, lowerLayers, canvas, upperLayers, objects, region, damageLabel] { addSubview(view) }
         canvas.delegate = self
     }
 
@@ -52,6 +55,7 @@ final class PageView: UIView {
         let isNewPage = self.page?.id != page.id
         let isNewScale = self.scale != scale
         self.page = page
+        self.content = content
         self.scale = scale
         if isNewPage {
             canvasWindow = nil
@@ -71,6 +75,8 @@ final class PageView: UIView {
         lowerLayers.frame = bounds
         upperLayers.frame = bounds
         cover?.frame = bounds
+        objects.frame = bounds
+        region.frame = bounds
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: 6).cgPath
         damageLabel.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 40)
     }
@@ -96,6 +102,18 @@ final class PageView: UIView {
         damageLabel.isHidden = false
     }
 
+    // MARK: Modes
+
+    /// Decides who gets the touches: the ink canvas, the objects or the selection of an area.
+    func show(_ mode: CanvasMode, selectedObject: UUID?) {
+        guard let page, let content else { return }
+        objects.isHidden = mode != .objects
+        objects.configure(page: page, content: content, scale: scale, selectedID: mode == .objects ? selectedObject : nil)
+        region.isHidden = mode != .region || page.background.pdfAssetID == nil
+        region.scale = scale
+        if region.isHidden { region.clear() }
+    }
+
     // MARK: Other layers
 
     /// Shows the ink of the visible layers that are not being edited.
@@ -106,11 +124,16 @@ final class PageView: UIView {
 
     private func renderOtherLayers() {
         layerRendering?.cancel()
-        guard let page, let active = page.layerIndex(of: page.activeLayerID) else { return }
+        guard let page, let content, let active = page.layerIndex(of: page.activeLayerID) else { return }
         let drawings = otherDrawings.filter { !$0.value.strokes.isEmpty }
-        let lower = page.layers[..<active].filter { $0.isVisible && drawings[$0.id] != nil }
-        let upper = page.layers[(active + 1)...].filter { $0.isVisible && drawings[$0.id] != nil }
-        guard !lower.isEmpty || !upper.isEmpty else {
+        func isDrawn(_ layer: Layer) -> Bool {
+            layer.isVisible && (drawings[layer.id] != nil || (!layer.objects.isEmpty && layer.id != content.bottomLayer.id))
+        }
+        let lower = page.layers[..<active].filter(isDrawn)
+        let upper = page.layers[(active + 1)...].filter(isDrawn)
+        // The ink of the active layer is on the canvas; its objects belong right below.
+        let activeObjects = active > 0 && isDrawn(page.activeLayer) && !page.activeLayer.objects.isEmpty ? page.activeLayer : nil
+        guard !lower.isEmpty || !upper.isEmpty || activeObjects != nil else {
             lowerLayers.image = nil
             upperLayers.image = nil
             removeCover()
@@ -121,7 +144,10 @@ final class PageView: UIView {
         let resolution = min(scale * Double(traitCollection.displayScale), (8_000_000 / (size.width * size.height)).squareRoot())
         layerRendering = Task { [weak self] in
             let images = await Task.detached(priority: .userInitiated) {
-                [lower, upper].map { Self.image(of: $0, drawings: drawings, size: size, resolution: resolution) }
+                [
+                    Self.image(of: lower, objectsOf: activeObjects, drawings: drawings, content: content, resolution: resolution),
+                    Self.image(of: upper, objectsOf: nil, drawings: drawings, content: content, resolution: resolution),
+                ]
             }.value
             guard !Task.isCancelled, let self else { return }
             lowerLayers.image = images[0]
@@ -131,14 +157,16 @@ final class PageView: UIView {
     }
 
     private nonisolated static func image(
-        of layers: [Layer], drawings: [UUID: PKDrawing], size: PageSize, resolution: Double
+        of layers: [Layer], objectsOf top: Layer?, drawings: [UUID: PKDrawing], content: PageBackgroundContent, resolution: Double
     ) -> UIImage? {
-        guard !layers.isEmpty else { return nil }
+        guard !layers.isEmpty || top != nil else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = resolution
         format.opaque = false
-        return UIGraphicsImageRenderer(size: CGSize(width: size.width, height: size.height), format: format).image { renderer in
-            PageRenderer.drawInk(layers: layers, drawings: drawings, size: size, scale: resolution, in: renderer.cgContext)
+        let size = CGSize(width: content.size.width, height: content.size.height)
+        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+            PageRenderer.drawLayers(layers, drawings: drawings, content: content, scale: resolution, in: renderer.cgContext)
+            if let top { PageRenderer.drawObjects(of: top, content: content, in: renderer.cgContext) }
         }
     }
 

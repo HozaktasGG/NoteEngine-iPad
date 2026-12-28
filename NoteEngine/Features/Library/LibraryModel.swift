@@ -93,7 +93,7 @@ final class LibraryModel {
             for notebook in notebooks where notebook.kind == .pdf && !known.contains(notebook.id) {
                 guard !Task.isCancelled else { return }
                 guard let opened = try? await store.readNotebook(notebook.id),
-                      let asset = opened.document.assets.first(where: { $0.fileName.hasSuffix(".pdf") }) else { continue }
+                      let asset = opened.document.sourcePDF else { continue }
                 let text = await PDFImporter.extractText(from: store.assetURL(notebook: notebook.id, asset: asset))
                 guard !Task.isCancelled else { return }
                 try? await index.setText(text, for: notebook.id)

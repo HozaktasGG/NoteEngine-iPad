@@ -190,7 +190,7 @@ struct NotebookBrowserView: View {
                 item(notebook) {
                     NotebookRow(
                         notebook: notebook, match: match(notebook),
-                        isSelected: isSelecting ? selection.contains(notebook.id) : notebook.id == model.activeTabID)
+                        isSelected: isSelecting ? selection.contains(notebook.id) : model.panes.contains(notebook.id))
                 }
             }
         }

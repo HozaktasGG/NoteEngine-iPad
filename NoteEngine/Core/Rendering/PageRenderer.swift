@@ -3,19 +3,36 @@ import NoteEngineCore
 import PencilKit
 import UIKit
 
-/// Everything needed to draw a page background, detached from the live document so that it can be
+/// Everything needed to draw a page except ink, detached from the live document so that it can be
 /// used on any thread.
 struct PageBackgroundContent: Equatable, Sendable {
     let size: PageSize
     let background: PageBackground
     let pdfURL: URL?
+    /// The lowest layer. Nothing but the page lies below its objects, so they are drawn as part of the
+    /// background: as tiles, sharp at any zoom.
+    let bottomLayer: Layer
+    private let clipURLs: [UUID: URL]
 
     /// - Parameter assetURL: resolves an asset id to its file.
     init(page: Page, assetURL: (UUID) -> URL?) {
         size = page.size
         background = page.background
         pdfURL = page.background.pdfAssetID.flatMap(assetURL)
+        bottomLayer = page.layers[0]
+        var urls: [UUID: URL] = [:]
+        for object in page.layers.flatMap(\.objects) {
+            if let id = PDFClip(object)?.assetID { urls[id] = assetURL(id) }
+        }
+        clipURLs = urls
     }
+
+    /// Whether two contents differ in their objects at most.
+    func isSamePage(as other: PageBackgroundContent) -> Bool {
+        size == other.size && background == other.background && pdfURL == other.pdfURL
+    }
+
+    func url(of clip: PDFClip) -> URL? { clipURLs[clip.assetID] }
 
     /// Call before drawing something that is not redrawn later, such as a thumbnail or an export.
     func prepare() async {
@@ -42,6 +59,48 @@ enum PageRenderer {
             guard let url = content.pdfURL, let source = PDFSourceCache.shared.source(for: url) else { return }
             source.draw(pageIndex: pageIndex, rotation: rotation, size: content.size, in: context)
         }
+        drawObjects(of: content.bottomLayer, content: content, clip: clip, in: context)
+    }
+
+    /// Objects of types this version does not know are kept in the document and not drawn.
+    static func drawObjects(of layer: Layer, content: PageBackgroundContent, clip: CGRect = .infinite, in context: CGContext) {
+        guard layer.isVisible else { return }
+        for object in layer.objects {
+            // The diagonal covers every rotation.
+            let reach = hypot(object.width, object.height) / 2
+            let area = CGRect(
+                x: object.x + object.width / 2 - reach, y: object.y + object.height / 2 - reach, width: reach * 2, height: reach * 2)
+            guard area.intersects(clip) else { continue }
+            context.saveGState()
+            context.setAlpha(layer.opacity)
+            context.translateBy(x: object.x + object.width / 2, y: object.y + object.height / 2)
+            context.rotate(by: object.rotation * .pi / 180)
+            context.translateBy(x: -object.width / 2, y: -object.height / 2)
+            draw(object, content: content, in: context)
+            context.restoreGState()
+        }
+    }
+
+    /// Draws an object into (0, 0, width, height).
+    private static func draw(_ object: CanvasObject, content: PageBackgroundContent, in context: CGContext) {
+        guard let clip = PDFClip(object), let url = content.url(of: clip), let source = PDFSourceCache.shared.source(for: url),
+              let natural = source.pageSizes.first else { return }
+        context.scaleBy(x: object.width / natural.width, y: object.height / natural.height)
+        // One transparency layer, or a translucent clip would show its own white paper through its text.
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        context.setAlpha(1)
+        source.draw(pageIndex: 0, rotation: 0, size: natural, in: context)
+        context.endTransparencyLayer()
+    }
+
+    /// Shown under the finger while an object is dragged.
+    static func image(of object: CanvasObject, content: PageBackgroundContent, scale: CGFloat) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = min(max(scale, 0.5), 2000 / max(object.width, object.height, 1))
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: CGSize(width: object.width, height: object.height), format: format).image {
+            draw(object, content: content, in: $0.cgContext)
+        }
     }
 
     private static func draw(_ graphics: PaperGraphics, in context: CGContext) {
@@ -65,13 +124,14 @@ enum PageRenderer {
         }
     }
 
-    /// Draws the visible ink layers back to front.
+    /// Draws the visible layers back to front, except the objects that `drawBackground` drew.
     /// - Parameter scale: pixels per point for the rasterized ink.
-    static func drawInk(
-        layers: [Layer], drawings: [UUID: PKDrawing], size: PageSize, scale: CGFloat, in context: CGContext
+    static func drawLayers(
+        _ layers: [Layer], drawings: [UUID: PKDrawing], content: PageBackgroundContent, scale: CGFloat, in context: CGContext
     ) {
-        let page = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+        let page = CGRect(x: 0, y: 0, width: content.size.width, height: content.size.height)
         for layer in layers where layer.isVisible {
+            if layer.id != content.bottomLayer.id { drawObjects(of: layer, content: content, in: context) }
             guard let drawing = drawings[layer.id], !drawing.strokes.isEmpty else { continue }
             let area = drawing.bounds.insetBy(dx: -2, dy: -2).intersection(page)
             guard !area.isNull, !area.isEmpty, let image = inkImage(drawing, area: area, scale: scale) else { continue }
@@ -109,7 +169,7 @@ enum PageRenderer {
             context.scaleBy(x: factor, y: factor)
             let bounds = CGRect(x: 0, y: 0, width: content.size.width, height: content.size.height)
             drawBackground(content, clip: bounds, in: context)
-            drawInk(layers: layers, drawings: drawings, size: content.size, scale: max(factor * scale, 0.5), in: context)
+            drawLayers(layers, drawings: drawings, content: content, scale: max(factor * scale, 0.5), in: context)
         }
     }
 }

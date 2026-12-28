@@ -10,7 +10,7 @@ final class PageBackgroundView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
-        isOpaque = false // Tiles that are not drawn yet show the paper colour instead of black.
+        isOpaque = false // Tiles that are not drawn yet let the paper behind this view show through.
         tiledLayer.levelsOfDetail = 1
         tiledLayer.levelsOfDetailBias = 0
         NotificationCenter.default.addObserver(
@@ -43,8 +43,6 @@ final class PageBackgroundView: UIView {
 
     private func showNewPage(_ state: TiledLayer.State) {
         tiledLayer.state = state
-        let content = state.content
-        backgroundColor = content.baseColor
         tiledLayer.contents = nil
         tiledLayer.setNeedsDisplay()
     }

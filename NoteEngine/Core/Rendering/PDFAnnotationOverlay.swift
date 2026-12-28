@@ -1,3 +1,4 @@
+import os
 import PDFKit
 import UIKit
 
@@ -28,7 +29,20 @@ final class PDFAnnotationOverlay: @unchecked Sendable {
         let isHighlight: Bool
     }
 
-    init(url: URL) { self.url = url }
+    /// Overlays outlive `PDFSource`, which is dropped when memory gets tight. Preparing one again would
+    /// redraw pages that already show it. Files never change, so an overlay never gets outdated.
+    private static let known = OSAllocatedUnfairLock(initialState: [URL: PDFAnnotationOverlay]())
+
+    static func shared(for url: URL) -> PDFAnnotationOverlay {
+        known.withLock { overlays in
+            if let overlay = overlays[url] { return overlay }
+            let overlay = PDFAnnotationOverlay(url: url)
+            overlays[url] = overlay
+            return overlay
+        }
+    }
+
+    private init(url: URL) { self.url = url }
 
     /// Back to front.
     func pages(at index: Int) -> [(page: CGPDFPage, isHighlight: Bool)] {

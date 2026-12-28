@@ -16,7 +16,7 @@ final class PDFSource: @unchecked Sendable {
         if document.isEncrypted, !document.isUnlocked, !document.unlockWithPassword("") { return nil }
         guard document.numberOfPages > 0 else { return nil }
         self.document = document
-        annotations = PDFAnnotationOverlay(url: url)
+        annotations = PDFAnnotationOverlay.shared(for: url)
     }
 
     /// Displayed size of every page: the crop box with the page's own rotation applied.

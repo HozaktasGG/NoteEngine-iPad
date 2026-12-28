@@ -8,6 +8,9 @@ import UIKit
 final class PageView: UIView {
     private(set) var page: Page?
     let canvas = InkCanvasView(frame: .zero)
+    /// Plain paper colour. A tiled layer does not show a background colour of its own, so without this
+    /// the page would be black wherever tiles are still being drawn.
+    private let paper = UIView(frame: .zero)
     private let background = PageBackgroundView(frame: .zero)
     private let lowerLayers = UIImageView(frame: .zero)
     private let upperLayers = UIImageView(frame: .zero)
@@ -34,9 +37,12 @@ final class PageView: UIView {
         layer.shadowRadius = 10
         layer.shadowOffset = CGSize(width: 0, height: 3)
 
-        background.layer.cornerRadius = 6
-        background.layer.cornerCurve = .continuous
-        background.clipsToBounds = true
+        for view in [paper, background] {
+            view.layer.cornerRadius = 6
+            view.layer.cornerCurve = .continuous
+            view.clipsToBounds = true
+        }
+        paper.isUserInteractionEnabled = false
         damageLabel.text = NoteEngineError.damagedDrawing.localizedDescription
         damageLabel.font = .preferredFont(forTextStyle: .footnote)
         damageLabel.textColor = .white
@@ -44,7 +50,7 @@ final class PageView: UIView {
         damageLabel.textAlignment = .center
         damageLabel.numberOfLines = 0
         damageLabel.isHidden = true
-        for view in [background, lowerLayers, canvas, upperLayers, objects, region, damageLabel] { addSubview(view) }
+        for view in [paper, background, lowerLayers, canvas, upperLayers, objects, region, damageLabel] { addSubview(view) }
         canvas.delegate = self
     }
 
@@ -63,6 +69,7 @@ final class PageView: UIView {
         } else if isNewScale, !otherDrawings.isEmpty {
             renderOtherLayers()
         }
+        paper.backgroundColor = content.baseColor
         background.show(content, scale: scale)
         canvas.alpha = page.activeLayer.isVisible ? page.activeLayer.opacity : 0
         accessibilityLabel = "Page"
@@ -71,6 +78,7 @@ final class PageView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        paper.frame = bounds
         background.frame = bounds
         lowerLayers.frame = bounds
         upperLayers.frame = bounds

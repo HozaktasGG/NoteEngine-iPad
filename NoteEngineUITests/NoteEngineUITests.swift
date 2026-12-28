@@ -93,6 +93,12 @@ final class NoteEngineUITests: XCTestCase {
 
     /// Turns finger drawing on and opens an empty notebook.
     private func openDrawableNotebook(_ title: String) {
+        launchDrawingWithFinger()
+        createNotebook(title, using: app.buttons["New notebook"].firstMatch)
+        waitFor(element("page-canvas"))
+    }
+
+    private func launchDrawingWithFinger() {
         app.launch()
         app.buttons["Settings"].firstMatch.tap()
         let toggle = app.switches["Draw with finger"].firstMatch
@@ -100,8 +106,6 @@ final class NoteEngineUITests: XCTestCase {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertEqual(toggle.value as? String, "1")
         app.buttons["Home"].firstMatch.tap()
-        createNotebook(title, using: app.buttons["New notebook"].firstMatch)
-        waitFor(element("page-canvas"))
     }
 
     private func draw(_ from: CGVector, _ to: CGVector) {
@@ -220,7 +224,7 @@ final class NoteEngineUITests: XCTestCase {
     }
 
     func testWhiteboard() {
-        app.launch()
+        launchDrawingWithFinger()
         app.buttons["New notebook"].firstMatch.tap()
         let field = element("notebook-title")
         waitFor(field)
@@ -233,8 +237,21 @@ final class NoteEngineUITests: XCTestCase {
         waitFor(element("tab-Board"))
         waitFor(element("page-canvas"))
         sleep(2)
-        app.buttons["Zoom out"].firstMatch.tap()
+        let board = element("notebook-scroll")
+        func point(_ x: Double, _ y: Double) -> XCUICoordinate { board.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        point(0.1, 0.2).press(forDuration: 0.05, thenDragTo: point(0.9, 0.2))
+        XCTAssertTrue(app.buttons["Undo"].firstMatch.waitForEnabled(timeout: 5), "The stroke did not reach the undo history")
+        for _ in 0..<3 { app.buttons["Zoom out"].firstMatch.tap() }
+        sleep(1)
+        point(0.1, 0.8).press(forDuration: 0.05, thenDragTo: point(0.9, 0.8))
+        sleep(1)
         capture("Whiteboard")
+        app.buttons["Close Board"].firstMatch.tap()
+        waitFor(element("notebook-Board"))
+        element("notebook-Board").tap()
+        waitFor(element("page-canvas"))
+        sleep(3)
+        capture("Whiteboard reopened")
     }
 
     func testToolbarOnTheRight() {
@@ -308,8 +325,8 @@ final class NoteEngineUITests: XCTestCase {
         app.buttons["More"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         waitFor(app.buttons["All pages"].firstMatch)
         app.buttons["All pages"].firstMatch.tap()
-        waitFor(app.buttons["Select"].firstMatch)
-        app.buttons["Select"].firstMatch.tap()
+        waitFor(element("select-pages"))
+        element("select-pages").tap()
         waitFor(app.buttons["Copy to…"].firstMatch)
         capture("Selecting pages")
     }

@@ -207,7 +207,8 @@ final class SelectionView: UIView {
         guard let object = handleObject else { return }
         place(object)
         ghost.isHidden = true
-        let box = object.boundingBox.applying(CGAffineTransform(scaleX: scale, y: scale))
+        let padding = framePadding(of: object)
+        let box = object.boundingBox.applying(CGAffineTransform(scaleX: scale, y: scale)).insetBy(dx: -padding.x, dy: -padding.y)
         let size = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         let y = box.minY > size.height + 16 ? box.minY - size.height - 14 : min(box.maxY + 14, bounds.height - size.height)
         let x = min(max(box.midX - size.width / 2, 4), max(bounds.width - size.width - 4, 4))
@@ -216,9 +217,15 @@ final class SelectionView: UIView {
         frameView.accessibilityLabel = count == 1 ? "1 item selected" : "\(count) items selected"
     }
 
+    /// Around a straight line the frame gets some space, or its handles would lie on top of each other.
+    private func framePadding(of object: CanvasObject) -> CGPoint {
+        CGPoint(x: max(32 - object.width * scale, 0) / 2, y: max(32 - object.height * scale, 0) / 2)
+    }
+
     private func place(_ object: CanvasObject) {
         frameView.transform = .identity
-        frameView.bounds.size = CGSize(width: object.width * scale, height: object.height * scale)
+        let padding = framePadding(of: object)
+        frameView.bounds.size = CGSize(width: object.width * scale + padding.x * 2, height: object.height * scale + padding.y * 2)
         frameView.center = CGPoint(x: (object.x + object.width / 2) * scale, y: (object.y + object.height / 2) * scale)
         frameView.transform = CGAffineTransform(rotationAngle: object.rotation * .pi / 180)
     }
@@ -271,7 +278,8 @@ final class SelectionView: UIView {
         switch gesture.state {
         case .began:
             ghost.image = ghostImage(of: object)
-            ghost.frame = frameView.bounds
+            let padding = framePadding(of: object)
+            ghost.frame = frameView.bounds.insetBy(dx: padding.x, dy: padding.y)
             ghost.isHidden = false
             bar.isHidden = true
             place(changed)

@@ -16,9 +16,9 @@ final class PagesAndTemplatesTests: AppTestCase {
 
     func testMergePDFs() async throws {
         let (model, session) = try await openLecture()
-        await model.insertPDF(try makePDF(size: CGSize(width: 300, height: 200), pages: 3), into: session)
+        await model.insertPDF(try makePDF(size: CGSize(width: 380, height: 500), pages: 3), into: session)
         XCTAssertNil(model.alert)
-        XCTAssertEqual(session.document.pages.map(\.size.width), [400, 300, 300, 300, 400])
+        XCTAssertEqual(session.document.pages.map(\.size.width), [400, 380, 380, 380, 400])
         XCTAssertEqual(session.document.sourcePDFs.count, 2)
         let url = try await NotebookExporter(store: store).annotatedPDF(of: session.manifest) { _ in }
         let merged = try XCTUnwrap(PDFDocument(url: url))

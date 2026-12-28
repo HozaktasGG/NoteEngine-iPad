@@ -175,7 +175,7 @@ struct PageOverview: View {
                         }
                         .disabled(selection.isEmpty)
                     } else {
-                        Button("Select") { isSelecting = true }
+                        Button("Select") { isSelecting = true }.accessibilityIdentifier("select-pages")
                     }
                 }
                 if isSelecting {

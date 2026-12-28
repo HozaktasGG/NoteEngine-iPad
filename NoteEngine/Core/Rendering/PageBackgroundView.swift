@@ -1,6 +1,49 @@
 import NoteEngineCore
 import UIKit
 
+/// Lies below the tiles: the whole page as one small image. The system drops tiles when memory gets
+/// tight and draws them again later, and at a new zoom all are new. Until then the page is a little
+/// soft instead of empty.
+final class PagePreviewView: UIImageView {
+    private var content: PageBackgroundContent?
+    private var rendering: Task<Void, Never>?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(annotationsDidLoad), name: PDFAnnotationOverlay.didLoad, object: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @objc private func annotationsDidLoad(_ notification: Notification) {
+        if let url = notification.object as? URL, content?.pdfURL == url { render() }
+    }
+
+    func show(_ content: PageBackgroundContent) {
+        guard content != self.content else { return }
+        backgroundColor = content.baseColor
+        if self.content?.isSamePage(as: content) != true { image = nil }
+        self.content = content
+        render()
+    }
+
+    private func render() {
+        rendering?.cancel()
+        // A whiteboard is so large that a small image of it would show nothing.
+        guard let content, !content.size.isBoard else { return }
+        rendering = Task { [weak self] in
+            let image = await Task.detached(priority: .userInitiated) {
+                let size = content.size
+                let scale = min((1_000_000 / (size.width * size.height)).squareRoot(), 2)
+                return PageRenderer.image(of: content, layers: [], drawings: [:], width: size.width, scale: scale)
+            }.value
+            if !Task.isCancelled { self?.image = image }
+        }
+    }
+}
+
 /// Shows paper or a PDF page at any zoom. `CATiledLayer` renders only the tiles on screen, on
 /// background threads, so a page at 400 % does not need a page-sized bitmap.
 final class PageBackgroundView: UIView {

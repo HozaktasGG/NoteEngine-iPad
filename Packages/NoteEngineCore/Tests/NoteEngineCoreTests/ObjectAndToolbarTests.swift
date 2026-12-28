@@ -21,6 +21,11 @@ final class ObjectAndToolbarTests: WorkspaceTestCase {
         let tiny = object().resized(dragging: .bottomRight, dx: -500, dy: -500)
         XCTAssertEqual([tiny.x, tiny.y, tiny.width, tiny.height], [100, 200, 48, 24])
 
+        // A straight line does not jump to a larger size when it is touched.
+        let line = CanvasObject(type: "selection", x: 0, y: 0, width: 200, height: 4)
+        XCTAssertEqual(line.resized(dragging: .bottomRight, dx: 0, dy: 0), line)
+        XCTAssertEqual(line.resized(dragging: .bottomRight, dx: -500, dy: 0).width, 24, accuracy: 1e-9)
+
         // Turned by 90°, the object covers x 120…160, y 180…260. Its own bottom right is on the lower left.
         let turned = object(rotation: 90).resized(dragging: .bottomRight, dx: -40, dy: 80)
         XCTAssertEqual(turned.width, 160, accuracy: 1e-9)

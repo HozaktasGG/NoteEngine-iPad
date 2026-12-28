@@ -41,7 +41,9 @@ extension CanvasObject {
         let local = rotated(dx, dy, by: -rotation)
         // Projection of the drag onto the diagonal.
         let growth = (sign.x * local.x * width + sign.y * local.y * height) / (width * width + height * height)
-        let factor = max(1 + growth, Self.minimumSide / max(min(width, height), 1))
+        // What is thin already, like a straight line, may stay thin: then its length counts.
+        let side = min(width, height) < Self.minimumSide ? max(width, height) : min(width, height)
+        let factor = max(1 + growth, min(Self.minimumSide / max(side, 1), 1))
         let toCentre = rotated(-sign.x * width / 2, -sign.y * height / 2, by: rotation)
         let anchor = (x: x + width / 2 + toCentre.x, y: y + height / 2 + toCentre.y)
         var copy = self

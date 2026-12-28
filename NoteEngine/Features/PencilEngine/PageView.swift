@@ -8,9 +8,7 @@ import UIKit
 final class PageView: UIView {
     private(set) var page: Page?
     let canvas = InkCanvasView(frame: .zero)
-    /// Plain paper colour. A tiled layer does not show a background colour of its own, so without this
-    /// the page would be black wherever tiles are still being drawn.
-    private let paper = UIView(frame: .zero)
+    private let paper = PagePreviewView(frame: .zero)
     private let background = PageBackgroundView(frame: .zero)
     private let lowerLayers = UIImageView(frame: .zero)
     private let upperLayers = UIImageView(frame: .zero)
@@ -44,7 +42,6 @@ final class PageView: UIView {
             view.layer.cornerCurve = .continuous
             view.clipsToBounds = true
         }
-        paper.isUserInteractionEnabled = false
         damageLabel.text = NoteEngineError.damagedDrawing.localizedDescription
         damageLabel.font = .preferredFont(forTextStyle: .footnote)
         damageLabel.textColor = .white
@@ -74,7 +71,7 @@ final class PageView: UIView {
         let isBoard = page.size.isBoard
         for view in [paper, background] { view.layer.cornerRadius = isBoard ? 0 : 6 }
         layer.shadowOpacity = isBoard ? 0 : 0.22
-        paper.backgroundColor = content.baseColor
+        paper.show(content)
         background.show(content, scale: scale)
         canvas.alpha = page.activeLayer.isVisible ? page.activeLayer.opacity : 0
         accessibilityLabel = "Page"

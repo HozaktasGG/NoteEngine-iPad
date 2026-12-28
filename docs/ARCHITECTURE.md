@@ -54,7 +54,15 @@ Pages are drawn by Core Graphics, as tiles, on several threads and again at ever
 
 PencilKit inverts ink in dark mode. Here paper colour is independent of the app theme, so canvases and exports always use light traits.
 
+## Split workspace
+
+`AppModel.panes` lists the one or two notebooks on screen. Toolbar, menus and shortcuts act on the pane that was touched last. A `NotebookSession` has one canvas, so a notebook appears in one pane at most.
+
 ## Extending the canvas
+
+Objects of the lowest layer are drawn as part of the background tiles and stay sharp at any zoom. Objects of other layers are drawn into the same images as the ink around them, so that the order of layers is kept. `ObjectEditingView` handles selection, moving and resizing for all types.
+
+PDF clips are the first object type. The clip is a small PDF asset in the notebook that shows it, so it survives without its source.
 
 A layer holds one ink drawing and a list of `CanvasObject`s. An object has a frame, a rotation, a `type` string and a JSON payload. A new tool in a later phase adds a type, a renderer and an editor; the file format, page model, undo and backup stay as they are. Older builds keep objects they do not recognise.
 

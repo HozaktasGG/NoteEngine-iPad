@@ -51,10 +51,14 @@ Done:
 - Layers: add, rename, reorder, hide, lock, opacity, duplicate, merge. Pens and erasers change the active layer only.
 - Version history with preview, restore and named versions
 - PDFs: table of contents, bookmarks, text search with marked results, annotations already in the file
+- Split workspace: two notebooks side by side, or one above the other in portrait
+- Exercise extraction: an area of a PDF page becomes a movable clip on a new page, with a link back to its source
+- Objects on the page: select, move, resize, duplicate, delete
+- Writing tools at the top, left or right; order and visibility can be changed
 
-Limits: layers belong to one page. Layers that are not active are images, sharp up to about 200 % zoom on an A4 page. Search does not cover handwriting or scanned pages.
+Limits: layers belong to one page. Layers that are not active are images, sharp up to about 200 % zoom on an A4 page. Search does not cover handwriting or scanned pages. A notebook cannot be shown twice in the split workspace. Clips do not include the user's handwriting. The lasso selects ink, the object tool selects objects; one selection across both does not exist yet.
 
-Next: split workspace, exercise extraction, selection filters and grouping, custom toolbars with left-handed layout, infinite canvas, custom templates.
+Next: selection filters and grouping, layer transfer, infinite canvas, custom paper templates, PDF merging and page extraction.
 
 ## Phase 3: engineering toolkit
 

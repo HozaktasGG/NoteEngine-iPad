@@ -15,7 +15,7 @@ Documents/Workspace/
 manifest.json        title, kind, folder, favourite, archive and trash state, dates, page count
 document.json        pages → layers → objects; assets; default paper
 ink/<layer>.ink      one drawing per layer
-assets/<uuid>.pdf    imported files, never modified
+assets/<uuid>.pdf    imported files and clips, never modified
 versions/            version history, see below
 ```
 
@@ -23,6 +23,7 @@ versions/            version history, see below
 - Lengths are PDF points (1/72 inch) with the origin at the top left. Colours are `#RRGGBBAA` in sRGB.
 - `.ink` is a 20-byte header (`NEIK`, version, length, CRC-32) followed by PencilKit's `PKDrawing` data.
 - A page may have a `bookmark`, which is its title in the bookmark list.
+- An object of type `pdfClip` shows an asset. Its payload holds `assetID` and the source: `sourceNotebookID`, `sourcePageID`, `sourceTitle`, `sourcePageNumber`.
 - A layer without an `.ink` file has never been drawn on. A damaged file is reported, shown read-only and never overwritten.
 
 ## Version history

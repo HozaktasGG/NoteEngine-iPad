@@ -44,7 +44,11 @@ During a pinch UIKit magnifies the views. When it ends, the layout is rebuilt at
 
 ### One live canvas per page
 
-Only the active layer is a PencilKit canvas. The layers below and above it are two images, redrawn when a layer, its ink or the zoom changes. Switching layers covers the page with a snapshot until the new images are ready, so nothing flickers.
+Only the active layer is a PencilKit canvas. The layers below and above it are two images, redrawn when a layer, its ink or the zoom changes. Like the canvas, they cover only a window around the visible part of the page, so they are sharp at any zoom. Switching layers covers the page with a snapshot until the new images are ready, so nothing flickers.
+
+### A small image lies below the tiles
+
+Page backgrounds are tiles (`CATiledLayer`). New tiles are needed after every zoom, and the system may drop them at any time. `PagePreviewView` shows the whole page as an image of one megapixel until they are there, so a page is never empty.
 
 ### PDFKit stays out of page drawing
 
@@ -60,11 +64,23 @@ PencilKit inverts ink in dark mode. Here paper colour is independent of the app 
 
 ## Extending the canvas
 
-Objects of the lowest layer are drawn as part of the background tiles and stay sharp at any zoom. Objects of other layers are drawn into the same images as the ink around them, so that the order of layers is kept. `ObjectEditingView` handles selection, moving and resizing for all types.
+Objects of the lowest layer are drawn as part of the background tiles and stay sharp at any zoom. Objects of other layers are drawn into the same images as the ink around them, so that the order of layers is kept. Object types so far:
 
-PDF clips are the first object type. The clip is a small PDF asset in the notebook that shows it, so it survives without its source.
+- PDF clip: a small PDF asset in the notebook that shows it, so it survives without its source
+- Picture: re-encoded when it is added, without location and other metadata
+- Group: other objects and ink. The ink is an asset in the format of a layer's ink file
 
 A layer holds one ink drawing and a list of `CanvasObject`s. An object has a frame, a rotation, a `type` string and a JSON payload. A new tool in a later phase adds a type, a renderer and an editor; the file format, page model, undo and backup stay as they are. Older builds keep objects they do not recognise.
+
+## Selection
+
+`SelectionEngine` is a value: a page and its drawings go in, changes are made, and page and changed ink come out. `NotebookSession.replace` then applies both as one undo step. It selects strokes and objects of one or all layers with a loop or a tap, filtered by kind and colour. Hidden and locked layers are left out. The geometry (what is inside a loop, aligning, distributing) is in the core. `SelectionView` only draws the loop and the frame and reports what the user does; the document changes when the finger lifts.
+
+A stroke or object counts as selected when most of it is inside the loop.
+
+## Whiteboards
+
+A whiteboard is a page of 10 000 × 10 000 points. Everything that works on a page therefore works there. Canvas, layer images and tiles only ever cover the visible part. Thumbnails and exports show the used area.
 
 ## What needs a custom engine later
 
@@ -79,7 +95,6 @@ Apple's frameworks do not cover these. They must be built and tested as separate
 | Technical drawing | Core Graphics | Snapping, geometric constraint solver |
 | Circuits, free body diagrams | Nothing | Symbol library, connection model, solvers |
 | Handwritten maths | Vision reads text, not equations | Separate recognition subsystem |
-| Layers beyond one ink layer, selection filters | PencilKit lasso within one drawing | Selection across object types |
 
 ## Hardware limits
 

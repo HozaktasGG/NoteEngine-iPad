@@ -6,6 +6,7 @@
 Documents/Workspace/
   library.json                 folders
   settings.json                preferences
+  Templates/<uuid>.pdf, .json  papers the user made, with name and size
   Notebooks/<uuid>.noteengine/ one directory per notebook
 ```
 
@@ -15,7 +16,7 @@ Documents/Workspace/
 manifest.json        title, kind, folder, favourite, archive and trash state, dates, page count
 document.json        pages → layers → objects; assets; default paper
 ink/<layer>.ink      one drawing per layer
-assets/<uuid>.pdf    imported files and clips, never modified
+assets/<uuid>.<ext>  PDFs, clips, pictures and ink of groups, never modified
 versions/            version history, see below
 ```
 
@@ -23,7 +24,16 @@ versions/            version history, see below
 - Lengths are PDF points (1/72 inch) with the origin at the top left. Colours are `#RRGGBBAA` in sRGB.
 - `.ink` is a 20-byte header (`NEIK`, version, length, CRC-32) followed by PencilKit's `PKDrawing` data.
 - A page may have a `bookmark`, which is its title in the bookmark list.
-- An object of type `pdfClip` shows an asset. Its payload holds `assetID` and the source: `sourceNotebookID`, `sourcePageID`, `sourceTitle`, `sourcePageNumber`.
+- New pages get `defaultBackground` if there is one, else the default paper. Pages on a paper of the user's own refer to a PDF asset marked `isTemplate`, which is a copy of the template: the notebook does not depend on it.
+- A page of 10 000 × 10 000 points is a whiteboard.
+- Object types and their payloads:
+
+  | Type | Payload |
+  |---|---|
+  | `pdfClip` | `assetID`; source: `sourceNotebookID`, `sourcePageID`, `sourceTitle`, `sourcePageNumber` |
+  | `image` | `assetID` of a JPEG or PNG |
+  | `group` | original `width` and `height`, `children` (objects, relative to the group), `inkAssetID` (optional) |
+
 - A layer without an `.ink` file has never been drawn on. A damaged file is reported, shown read-only and never overwritten.
 
 ## Version history

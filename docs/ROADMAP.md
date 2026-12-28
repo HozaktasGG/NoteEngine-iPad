@@ -28,9 +28,10 @@ Basic tabs were moved up from Phase 2 because the editor layout depends on them.
 | Storage core | Unit tests pass with Swift 6.1 on Linux, on every push |
 | Crash safety | Process killed 180 times while writing; workspace intact every time |
 | Large backups | 5.4 GB backup written and verified |
-| iPad app | Builds with Xcode 16.4. Unit and interface tests pass on an iPad Pro 13-inch simulator, on every push: drawing, undo, reopening, layers, version history, PDF import, search, bookmarks and export, cutting out questions, split workspace, movable objects, toolbar position, backup creation, tabs, portrait |
+| iPad app | Builds with Xcode 16.4. Unit and interface tests pass on an iPad Pro 13-inch simulator, on every push: drawing, undo, reopening, layers, version history, PDF import, search, bookmarks and export, cutting out questions, split workspace, selecting, recolouring, moving and grouping ink and objects, whiteboard, merging PDFs, copying pages, custom papers, toolbar position, backup creation, tabs, portrait |
 | Import and restore through the system file picker | Not tested automatically; the code behind both is |
-| Pencil latency, palm rejection, pinch zoom, three-finger undo, memory, large PDFs | **Not tested; needs a real iPad** |
+| Installation on a real iPad | Works, signed with a free Apple ID through Sideloadly (version of the second Phase 2 milestone) |
+| Pencil latency, palm rejection, pinch zoom, three-finger undo, memory, large PDFs | **No results yet; needs a real iPad** |
 
 First checks on a real iPad:
 
@@ -43,24 +44,33 @@ First checks on a real iPad:
 7. Backup, delete the app, reinstall, restore
 8. Two layers with different opacity, writing on the lower one, zooming in
 9. Split workspace: writing on one side while the other scrolls, moving the divider, rotating the iPad
-10. Moving and resizing a clip with finger and Pencil
+10. Selecting handwriting with a loop; moving and resizing it with finger and Pencil
 11. Exporting a long annotated PDF. On overloaded build machines this once took over a minute; on an iPad it should take seconds
+12. A whiteboard with a lot of handwriting: zooming out completely and back in
 
-## Phase 2: advanced editor
-
-Done:
+## Phase 2: advanced editor (complete)
 
 - Layers: add, rename, reorder, hide, lock, opacity, duplicate, merge. Pens and erasers change the active layer only.
 - Version history with preview, restore and named versions
-- PDFs: table of contents, bookmarks, text search with marked results, annotations already in the file
+- PDFs: table of contents, bookmarks, text search with marked results, annotations already in the file; inserting other PDFs into a notebook; copying pages to another or a new notebook; exporting chosen pages
 - Split workspace: two notebooks side by side, or one above the other in portrait
 - Exercise extraction: an area of a PDF page becomes a movable clip on a new page, with a link back to its source
-- Objects on the page: select, move, resize, duplicate, delete
+- Pictures from Photos and Files
+- Selection of handwriting and objects together, by loop or tap, filtered by kind, colour and layer: move, resize, recolour, copy and paste between notebooks, duplicate, group, align, distribute, move to another layer
+- Whiteboard
+- Papers made from a PDF page or picture
 - Writing tools at the top, left or right; order and visibility can be changed
 
-Limits: layers belong to one page. Layers that are not active are images, sharp up to about 200 % zoom on an A4 page. Search does not cover handwriting or scanned pages. A notebook cannot be shown twice in the split workspace. Clips do not include the user's handwriting. The lasso selects ink, the object tool selects objects; one selection across both does not exist yet.
+### Known limitations
 
-Next: selection filters and grouping, layer transfer, infinite canvas, custom paper templates, PDF merging and page extraction.
+- Layers belong to one page.
+- A whiteboard is very large (3.5 × 3.5 m), not endless. It is exported as one page or picture.
+- A group is an object. Its handwriting lies below the other handwriting of the layer and can be erased or changed only after ungrouping.
+- Selections cannot be rotated.
+- Pasting works inside the app only.
+- Search does not cover handwriting or scanned pages.
+- A notebook cannot be shown twice in the split workspace.
+- Clips do not include the user's handwriting.
 
 ## Phase 3: engineering toolkit
 

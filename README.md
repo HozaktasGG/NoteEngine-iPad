@@ -2,7 +2,7 @@
 
 A native, offline iPad notebook for engineering students: handwriting, PDF annotation and local file ownership, designed to grow into the engineering and study tools described in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Status: Phase 1 is complete and Phase 2 has started. The app builds with Xcode and is tested on an iPad simulator.** It has not been tried on a real iPad with Apple Pencil yet; see [Verification status](docs/ROADMAP.md#verification-status).
+**Status: Phases 1 and 2 are complete. The app builds with Xcode, is tested on an iPad simulator and has been installed on a real iPad.** Writing with Apple Pencil has not been measured systematically yet; see [Verification status](docs/ROADMAP.md#verification-status).
 
 | | |
 |---|---|

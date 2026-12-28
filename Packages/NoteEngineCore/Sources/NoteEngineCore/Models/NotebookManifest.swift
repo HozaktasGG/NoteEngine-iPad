@@ -53,10 +53,13 @@ public struct AssetRecord: Identifiable, Hashable, Sendable, Codable {
     public var fileName: String
     /// The name the file had when it was imported.
     public var originalName: String
+    /// True for paper templates: a PDF, but not one the notebook is about.
+    public var isTemplate: Bool?
 
-    public init(id: UUID = UUID(), fileExtension: String, originalName: String) {
+    public init(id: UUID = UUID(), fileExtension: String, originalName: String, isTemplate: Bool = false) {
         self.id = id
         self.fileName = "\(id.uuidString).\(fileExtension)"
         self.originalName = originalName
+        self.isTemplate = isTemplate ? true : nil
     }
 }

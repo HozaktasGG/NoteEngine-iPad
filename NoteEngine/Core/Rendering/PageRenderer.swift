@@ -12,7 +12,9 @@ struct PageBackgroundContent: Equatable, Sendable {
     /// The lowest layer. Nothing but the page lies below its objects, so they are drawn as part of the
     /// background: as tiles, sharp at any zoom.
     let bottomLayer: Layer
-    private let clipURLs: [UUID: URL]
+    private let assetURLs: [UUID: URL]
+    /// Pixels per point for ink in groups when the context does not tell, as in PDF export.
+    var minimumInkScale: CGFloat = 0
 
     /// - Parameter assetURL: resolves an asset id to its file.
     init(page: Page, assetURL: (UUID) -> URL?) {
@@ -21,10 +23,8 @@ struct PageBackgroundContent: Equatable, Sendable {
         pdfURL = page.background.pdfAssetID.flatMap(assetURL)
         bottomLayer = page.layers[0]
         var urls: [UUID: URL] = [:]
-        for object in page.layers.flatMap(\.objects) {
-            if let id = PDFClip(object)?.assetID { urls[id] = assetURL(id) }
-        }
-        clipURLs = urls
+        for id in Set(page.layers.flatMap(\.objects).flatMap(\.assetIDs)) { urls[id] = assetURL(id) }
+        assetURLs = urls
     }
 
     /// Whether two contents differ in their objects at most.
@@ -32,7 +32,7 @@ struct PageBackgroundContent: Equatable, Sendable {
         size == other.size && background == other.background && pdfURL == other.pdfURL
     }
 
-    func url(of clip: PDFClip) -> URL? { clipURLs[clip.assetID] }
+    func url(of asset: UUID) -> URL? { assetURLs[asset] }
 
     /// Call before drawing something that is not redrawn later, such as a thumbnail or an export.
     func prepare() async {
@@ -65,32 +65,69 @@ enum PageRenderer {
     /// Objects of types this version does not know are kept in the document and not drawn.
     static func drawObjects(of layer: Layer, content: PageBackgroundContent, clip: CGRect = .infinite, in context: CGContext) {
         guard layer.isVisible else { return }
-        for object in layer.objects {
-            // The diagonal covers every rotation.
-            let reach = hypot(object.width, object.height) / 2
-            let area = CGRect(
-                x: object.x + object.width / 2 - reach, y: object.y + object.height / 2 - reach, width: reach * 2, height: reach * 2)
-            guard area.intersects(clip) else { continue }
-            context.saveGState()
-            context.setAlpha(layer.opacity)
-            context.translateBy(x: object.x + object.width / 2, y: object.y + object.height / 2)
-            context.rotate(by: object.rotation * .pi / 180)
-            context.translateBy(x: -object.width / 2, y: -object.height / 2)
-            draw(object, content: content, in: context)
-            context.restoreGState()
+        for object in layer.objects where object.boundingBox.insetBy(dx: -1, dy: -1).intersects(clip) {
+            place(object, alpha: layer.opacity, content: content, in: context)
         }
+    }
+
+    private static func place(_ object: CanvasObject, alpha: Double, content: PageBackgroundContent, in context: CGContext) {
+        context.saveGState()
+        context.setAlpha(alpha)
+        context.translateBy(x: object.x + object.width / 2, y: object.y + object.height / 2)
+        context.rotate(by: object.rotation * .pi / 180)
+        context.translateBy(x: -object.width / 2, y: -object.height / 2)
+        // One transparency layer, or a translucent clip would show its own white paper through its text.
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        context.setAlpha(1)
+        draw(object, content: content, in: context)
+        context.endTransparencyLayer()
+        context.restoreGState()
     }
 
     /// Draws an object into (0, 0, width, height).
     private static func draw(_ object: CanvasObject, content: PageBackgroundContent, in context: CGContext) {
-        guard let clip = PDFClip(object), let url = content.url(of: clip), let source = PDFSourceCache.shared.source(for: url),
-              let natural = source.pageSizes.first else { return }
-        context.scaleBy(x: object.width / natural.width, y: object.height / natural.height)
-        // One transparency layer, or a translucent clip would show its own white paper through its text.
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        context.setAlpha(1)
-        source.draw(pageIndex: 0, rotation: 0, size: natural, in: context)
-        context.endTransparencyLayer()
+        if let clip = PDFClip(object) {
+            guard let url = content.url(of: clip.assetID), let source = PDFSourceCache.shared.source(for: url),
+                  let natural = source.pageSizes.first else { return }
+            context.scaleBy(x: object.width / natural.width, y: object.height / natural.height)
+            source.draw(pageIndex: 0, rotation: 0, size: natural, in: context)
+        } else if let image = ImageObject(object) {
+            guard let url = content.url(of: image.assetID), let picture = AssetCache.shared.image(at: url) else { return }
+            context.interpolationQuality = .high
+            context.translateBy(x: 0, y: object.height)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: object.width, height: object.height))
+        } else if let group = ObjectGroup(object) {
+            context.scaleBy(x: object.width / group.width, y: object.height / group.height)
+            for child in group.children { place(child, alpha: 1, content: content, in: context) }
+            if let id = group.inkAssetID, let url = content.url(of: id), let drawing = AssetCache.shared.drawing(at: url) {
+                let ctm = context.ctm
+                let scale = max(abs(ctm.a * ctm.d - ctm.b * ctm.c).squareRoot(), content.minimumInkScale, 0.1)
+                drawInk(drawing, within: context.boundingBoxOfClipPath, scale: scale, in: context)
+            }
+        }
+    }
+
+    /// Ink is drawn as an image. Large areas are divided, because one image of a whiteboard would not
+    /// fit into memory.
+    private static func drawInk(_ drawing: PKDrawing, within clip: CGRect, scale: CGFloat, in context: CGContext) {
+        let area = drawing.bounds.insetBy(dx: -2, dy: -2).intersection(clip)
+        guard !area.isNull, !area.isEmpty else { return }
+        let side = 4000 / scale
+        for y in stride(from: area.minY, to: area.maxY, by: side) {
+            for x in stride(from: area.minX, to: area.maxX, by: side) {
+                autoreleasepool {
+                    let part = CGRect(x: x, y: y, width: side, height: side).intersection(area)
+                    guard !part.isEmpty, let image = inkImage(drawing, area: part, scale: scale) else { return }
+                    context.saveGState()
+                    // `draw(_:in:)` puts the image's top at maximum y, which is the bottom here.
+                    context.translateBy(x: part.minX, y: part.maxY)
+                    context.scaleBy(x: 1, y: -1)
+                    context.draw(image, in: CGRect(origin: .zero, size: part.size))
+                    context.restoreGState()
+                }
+            }
+        }
     }
 
     /// Shown under the finger while an object is dragged.
@@ -100,6 +137,19 @@ enum PageRenderer {
         format.opaque = false
         return UIGraphicsImageRenderer(size: CGSize(width: object.width, height: object.height), format: format).image {
             draw(object, content: content, in: $0.cgContext)
+        }
+    }
+
+    static func image(
+        of objects: [CanvasObject], ink: PKDrawing, area: CGRect, content: PageBackgroundContent, scale: CGFloat
+    ) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = min(max(scale, 0.5), 2000 / max(area.width, area.height, 1))
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: area.size, format: format).image { renderer in
+            renderer.cgContext.translateBy(x: -area.minX, y: -area.minY)
+            for object in objects { place(object, alpha: 1, content: content, in: renderer.cgContext) }
+            drawInk(ink, within: area, scale: format.scale, in: renderer.cgContext)
         }
     }
 
@@ -127,22 +177,31 @@ enum PageRenderer {
     /// Draws the visible layers back to front, except the objects that `drawBackground` drew.
     /// - Parameter scale: pixels per point for the rasterized ink.
     static func drawLayers(
-        _ layers: [Layer], drawings: [UUID: PKDrawing], content: PageBackgroundContent, scale: CGFloat, in context: CGContext
+        _ layers: [Layer], drawings: [UUID: PKDrawing], content: PageBackgroundContent, clip: CGRect = .infinite, scale: CGFloat,
+        in context: CGContext
     ) {
         let page = CGRect(x: 0, y: 0, width: content.size.width, height: content.size.height)
         for layer in layers where layer.isVisible {
-            if layer.id != content.bottomLayer.id { drawObjects(of: layer, content: content, in: context) }
+            if layer.id != content.bottomLayer.id { drawObjects(of: layer, content: content, clip: clip, in: context) }
             guard let drawing = drawings[layer.id], !drawing.strokes.isEmpty else { continue }
-            let area = drawing.bounds.insetBy(dx: -2, dy: -2).intersection(page)
-            guard !area.isNull, !area.isEmpty, let image = inkImage(drawing, area: area, scale: scale) else { continue }
             context.saveGState()
             context.setAlpha(layer.opacity)
-            // `draw(_:in:)` puts the image's top at maximum y, which is the bottom here.
-            context.translateBy(x: area.minX, y: area.maxY)
-            context.scaleBy(x: 1, y: -1)
-            context.draw(image, in: CGRect(origin: .zero, size: area.size))
+            drawInk(drawing, within: page.intersection(clip), scale: scale, in: context)
             context.restoreGState()
         }
+    }
+
+    /// The part of a page worth showing: all of it, or on a whiteboard the used area.
+    static func usedArea(of content: PageBackgroundContent, layers: [Layer], drawings: [UUID: PKDrawing]) -> CGRect {
+        let page = CGRect(x: 0, y: 0, width: content.size.width, height: content.size.height)
+        guard content.size.isBoard else { return page }
+        var used = CGRect.null
+        for layer in layers where layer.isVisible {
+            for object in layer.objects { used = used.union(object.boundingBox) }
+            if let drawing = drawings[layer.id], !drawing.strokes.isEmpty { used = used.union(drawing.bounds) }
+        }
+        if used.isNull { used = CGRect(x: page.midX - 300, y: page.midY - 300, width: 600, height: 600) }
+        return used.insetBy(dx: -40, dy: -40).intersection(page).integral
     }
 
     /// PencilKit inverts ink colours in dark mode. Ink belongs to the paper, not to the app theme,
@@ -159,17 +218,18 @@ enum PageRenderer {
     static func image(
         of content: PageBackgroundContent, layers: [Layer], drawings: [UUID: PKDrawing], width: CGFloat, scale: CGFloat
     ) -> UIImage {
-        let factor = width / content.size.width
+        let area = usedArea(of: content, layers: layers, drawings: drawings)
+        let factor = width / area.width
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
-        let size = CGSize(width: width, height: (content.size.height * factor).rounded())
+        let size = CGSize(width: width, height: max((area.height * factor).rounded(), 1))
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             let context = renderer.cgContext
             context.scaleBy(x: factor, y: factor)
-            let bounds = CGRect(x: 0, y: 0, width: content.size.width, height: content.size.height)
-            drawBackground(content, clip: bounds, in: context)
-            drawLayers(layers, drawings: drawings, content: content, scale: max(factor * scale, 0.5), in: context)
+            context.translateBy(x: -area.minX, y: -area.minY)
+            drawBackground(content, clip: area, in: context)
+            drawLayers(layers, drawings: drawings, content: content, clip: area, scale: max(factor * scale, 0.5), in: context)
         }
     }
 }

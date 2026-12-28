@@ -14,6 +14,10 @@ public struct PageSize: Hashable, Sendable, Codable {
     public static let a3 = PageSize(width: 841.89, height: 1190.55)
     public static let usLetter = PageSize(width: 612, height: 792)
 
+    /// A whiteboard: about 3.5 × 3.5 metres, so large that its edges do not matter.
+    public static let board = PageSize(width: 10_000, height: 10_000)
+    public var isBoard: Bool { self == .board }
+
     public var swapped: PageSize { PageSize(width: height, height: width) }
     public var isLandscape: Bool { width > height }
     public var isValid: Bool {

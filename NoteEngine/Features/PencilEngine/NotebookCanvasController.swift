@@ -8,7 +8,8 @@ import UIKit
 /// lift, the layout is rebuilt at the new scale and the magnification reset, so paper, PDF and ink
 /// are all rendered sharply and the canvases keep a bounded size.
 final class NotebookCanvasController: UIViewController {
-    private static let scaleRange = 0.25...6.0
+    /// A whiteboard must be shrunk much further to be seen as a whole.
+    private var scaleRange: ClosedRange<Double> { session.document.isBoard ? 0.05...6 : 0.25...6 }
     /// Pages this far outside the viewport (in viewport heights) are kept ready.
     private static let overscan = 0.5
 
@@ -21,7 +22,10 @@ final class NotebookCanvasController: UIViewController {
     var onTouch: (() -> Void)?
     var onOpenSource: ((PDFClip) -> Void)?
     private var isSelectingRegion = false
-    private var selectedObject: UUID?
+    private var filter = SelectionFilter()
+    private var selection: PageSelection?
+    private var isEditingSelection = false
+    var onCopy: ((SelectionClipboard) -> Void)?
 
     private let scrollView = UIScrollView()
     private let contentView = UIView()
@@ -99,13 +103,15 @@ final class NotebookCanvasController: UIViewController {
             // filling the width if the page did so before.
             let scale = wasFittingWidth ? fitWidthScale(for: size.width) : layout.scale
             applyLayout(scale: scale, anchor: anchor, at: .zero)
+        } else if session.document.isBoard {
+            showBoardContent()
         } else {
             applyLayout(scale: fitWidthScale(for: size.width), anchor: nil, at: .zero)
             scroll(toPage: session.currentPageIndex, animated: false)
         }
     }
 
-    func update(tools: ToolSettings, allowsFingerDrawing: Bool, isSelectingRegion: Bool) {
+    func update(tools: ToolSettings, allowsFingerDrawing: Bool, isSelectingRegion: Bool, filter: SelectionFilter) {
         let oldMode = mode
         self.isSelectingRegion = isSelectingRegion
         if self.tools != tools {
@@ -113,18 +119,26 @@ final class NotebookCanvasController: UIViewController {
             let tool = InkTools.tool(for: tools)
             for pageView in pageViews.values { pageView.canvas.tool = tool }
         }
-        if mode != oldMode { selectObject(nil) }
+        if mode != oldMode || self.filter != filter {
+            self.filter = filter
+            select(nil)
+        }
         if self.allowsFingerDrawing != allowsFingerDrawing {
             self.allowsFingerDrawing = allowsFingerDrawing
             applyInputMode()
+            select(nil)
         }
     }
 
-    private var mode: CanvasMode { isSelectingRegion ? .region : tools.selected == .objects ? .objects : .ink }
+    private var mode: CanvasMode { isSelectingRegion ? .region : tools.selected == .objects ? .select : .ink }
 
-    private func selectObject(_ id: UUID?) {
-        selectedObject = id
-        for pageView in pageViews.values { pageView.show(mode, selectedObject: id) }
+    func select(_ selection: PageSelection?) {
+        self.selection = selection?.isEmpty == true ? nil : selection
+        for pageView in pageViews.values { showMode(in: pageView) }
+    }
+
+    private func showMode(in pageView: PageView) {
+        pageView.show(mode, selection: selection, filter: filter, allowsFinger: allowsFingerDrawing, swatches: tools.swatches)
     }
 
     private func applyInputMode() {
@@ -147,10 +161,10 @@ final class NotebookCanvasController: UIViewController {
         clamp(PageLayout.fitWidthScale(pageSizes: pages.map(\.size), viewportWidth: width))
     }
 
-    private var isFittingWidth: Bool { abs(layout.scale - fitWidthScale(for: laidOutSize.width)) < 0.001 }
+    private var isFittingWidth: Bool { !session.document.isBoard && abs(layout.scale - fitWidthScale(for: laidOutSize.width)) < 0.001 }
 
     private func clamp(_ scale: Double) -> Double {
-        min(max(scale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound)
+        min(max(scale, scaleRange.lowerBound), scaleRange.upperBound)
     }
 
     private func topAnchor() -> PageLayout.Anchor { layout.anchor(at: scrollView.contentOffset) }
@@ -171,8 +185,8 @@ final class NotebookCanvasController: UIViewController {
         scrollView.minimumZoomScale = min(1, scrollView.minimumZoomScale)
         scrollView.maximumZoomScale = max(1, scrollView.maximumZoomScale)
         scrollView.zoomScale = 1
-        scrollView.minimumZoomScale = Self.scaleRange.lowerBound / scale
-        scrollView.maximumZoomScale = Self.scaleRange.upperBound / scale
+        scrollView.minimumZoomScale = scaleRange.lowerBound / scale
+        scrollView.maximumZoomScale = scaleRange.upperBound / scale
         contentView.frame = CGRect(origin: .zero, size: layout.contentSize)
         scrollView.contentSize = layout.contentSize
         if let anchor {
@@ -242,23 +256,20 @@ final class NotebookCanvasController: UIViewController {
         pageView.onEdit = { [session] layerID, drawing, previous in
             session.commit(drawing, for: layerID, replacing: previous)
         }
-        pageView.objects.onSelect = { [weak self] id in self?.selectObject(id) }
-        pageView.objects.onChange = { [weak self, weak pageView] object in
-            guard let page = pageView?.page else { return }
-            self?.session.updateObject(object, onPage: page.id)
-        }
-        pageView.objects.onAction = { [weak self, weak pageView] action, object in
-            guard let self, let page = pageView?.page else { return }
-            switch action {
-            case .delete:
-                selectObject(nil)
-                session.deleteObject(object.id, onPage: page.id)
-            case .duplicate:
-                if let copy = session.duplicateObject(object.id, onPage: page.id) { selectObject(copy) }
-            case .openSource:
-                if let clip = PDFClip(object) { onOpenSource?(clip) }
+        pageView.selection.onSelect = { [weak self] selection in self?.select(selection) }
+        pageView.selection.onChange = { [weak self] object in
+            self?.editSelection { engine, selection in
+                engine.page.updateObject(object.id) { $0 = object }
+                return selection
             }
         }
+        pageView.selection.onTransform = { [weak self] old, new in
+            self?.editSelection { engine, selection in
+                engine.move(selection, from: old, to: new)
+                return selection
+            }
+        }
+        pageView.selection.onAction = { [weak self] in self?.perform($0) }
         pageView.region.onSelect = { [weak self, weak pageView] rect in
             guard let page = pageView?.page else { return }
             self?.session.selectedRegion = PageRegion(pageID: page.id, rect: rect)
@@ -278,7 +289,7 @@ final class NotebookCanvasController: UIViewController {
         pageView.configure(page: page, content: session.backgroundContent(of: page), scale: layout.scale)
         pageView.canvas.tool = InkTools.tool(for: tools)
         pageView.canvas.drawingPolicy = drawingPolicy
-        pageView.show(mode, selectedObject: selectedObject)
+        showMode(in: pageView)
         pageView.layoutIfNeeded()
         if hasChangedLayers { loadInk(of: page, into: pageView) }
     }
@@ -287,6 +298,7 @@ final class NotebookCanvasController: UIViewController {
         let layerID = page.activeLayerID
         // Ink that cannot be seen must not be changed by accident.
         let isEditable = !page.activeLayer.isLocked && page.activeLayer.isVisible
+        defer { showMode(in: pageView) }
         if let drawing = session.cachedDrawing(for: layerID) {
             pageView.setDrawing(drawing, isEditable: isEditable)
         } else {
@@ -299,15 +311,20 @@ final class NotebookCanvasController: UIViewController {
                       self.pageViews[page.id] === pageView else { return }
                 if let drawing {
                     pageView.setDrawing(drawing, isEditable: isEditable)
+                    self.showMode(in: pageView)
                 } else {
                     pageView.showDamage()
                 }
             }
         }
         guard page.layers.count > 1 else { return pageView.showOtherLayers([:]) }
+        // At once if possible: a selection must match what is shown.
+        if let drawings = session.cachedVisibleInk(of: page) { return pageView.showOtherLayers(drawings) }
         Task { [weak self, weak pageView] in
             guard let drawings = await self?.session.visibleInk(of: page) else { return }
-            if pageView?.page?.id == page.id { pageView?.showOtherLayers(drawings) }
+            guard let self, let pageView, pageView.page?.id == page.id else { return }
+            pageView.showOtherLayers(drawings)
+            self.showMode(in: pageView)
         }
     }
 }
@@ -343,6 +360,8 @@ extension NotebookCanvasController: UIScrollViewDelegate {
 
 extension NotebookCanvasController: CanvasControlling {
     func inkDidChange(in layerID: UUID) {
+        // An undo may have changed what the selection refers to.
+        if !isEditingSelection { selection = nil }
         for (pageID, pageView) in pageViews {
             guard let page = pages.first(where: { $0.id == pageID }), page.layers.contains(where: { $0.id == layerID }) else { continue }
             loadInk(of: page, into: pageView)
@@ -350,6 +369,7 @@ extension NotebookCanvasController: CanvasControlling {
     }
 
     func structureDidChange() {
+        if !isEditingSelection { selection = nil }
         guard laidOutSize != .zero else { return }
         applyLayout(scale: layout.scale, anchor: nil, at: .zero)
     }
@@ -357,7 +377,8 @@ extension NotebookCanvasController: CanvasControlling {
     func scroll(toPage index: Int, animated: Bool) {
         guard layout.frames.indices.contains(index) else { return }
         let target = clampedOffset(CGPoint(
-            x: layout.frames[index].midX - scrollView.bounds.width / 2, y: layout.frames[index].minY - 24))
+            x: layout.frames[index].midX - scrollView.bounds.width / 2,
+            y: pages[index].size.isBoard ? layout.frames[index].midY - scrollView.bounds.height / 2 : layout.frames[index].minY - 24))
         // Animating across hundreds of pages would create and discard a canvas for each of them.
         let isNear = abs(target.y - scrollView.contentOffset.y) < scrollView.bounds.height * 3
         scrollView.setContentOffset(target, animated: animated && isNear && !UIAccessibility.isReduceMotionEnabled)
@@ -380,17 +401,126 @@ extension NotebookCanvasController: CanvasControlling {
         applyLayout(scale: layout.scale * factor, anchor: centerAnchor(), at: center)
     }
 
+    /// A whiteboard opens where something was written, or in the middle.
+    private func showBoardContent() {
+        let index = session.currentPageIndex, size = scrollView.bounds.size
+        applyLayout(scale: 1, anchor: .init(page: index, x: PageSize.board.width / 2, y: PageSize.board.height / 2), at: CGPoint(x: size.width / 2, y: size.height / 2))
+        Task { [weak self] in
+            guard let self, session.document.pages.indices.contains(index) else { return }
+            let page = session.document.pages[index]
+            let drawings = await session.visibleInk(of: page)
+            let area = PageRenderer.usedArea(of: session.backgroundContent(of: page), layers: page.layers, drawings: drawings)
+            let scale = min(size.width / area.width, size.height / area.height, 1.5)
+            applyLayout(scale: scale, anchor: .init(page: index, x: area.midX, y: area.midY), at: CGPoint(x: size.width / 2, y: size.height / 2))
+        }
+    }
+
+    var visibleCenter: (page: Int, point: CGPoint) {
+        let anchor = centerAnchor()
+        return (anchor.page, CGPoint(x: anchor.x, y: anchor.y))
+    }
+
     func zoomToFitWidth() {
+        if session.document.isBoard { return showBoardContent() }
         applyLayout(scale: fitWidthScale(for: scrollView.bounds.width), anchor: topAnchor(), at: .zero)
     }
 
     func zoomToFitPage() {
+        if session.document.isBoard { return showBoardContent() }
         guard !pages.isEmpty else { return }
         let index = session.currentPageIndex
         applyLayout(
             scale: PageLayout.fitPageScale(page: session.currentPage.size, viewport: scrollView.bounds.size),
             anchor: nil, at: .zero)
         scroll(toPage: index, animated: false)
+    }
+}
+
+// MARK: - Editing a selection
+
+private extension NotebookCanvasController {
+    /// Applies a change to page and ink as one undo step and shows the returned selection.
+    func editSelection(assets: [AssetRecord] = [], _ change: (inout SelectionEngine, PageSelection) -> PageSelection?) {
+        guard let selection, let pageView = pageViews[selection.pageID], let page = pageView.page else { return }
+        var engine = SelectionEngine(page: page, drawings: pageView.currentDrawings)
+        let next = change(&engine, selection)
+        isEditingSelection = true
+        self.selection = nil
+        session.replace(engine.page, ink: engine.changedInk, assets: assets)
+        isEditingSelection = false
+        select(next)
+    }
+
+    func perform(_ action: SelectionView.Action) {
+        switch action {
+        case .delete:
+            editSelection { engine, selection in
+                engine.delete(selection)
+                return nil
+            }
+        case .duplicate: editSelection { $0.duplicate($1, offset: 16) }
+        case .recolor(let color):
+            editSelection { engine, selection in
+                engine.recolor(selection, color)
+                return selection
+            }
+        case .toLayer(let layer): editSelection { $0.move($1, toLayer: layer) }
+        case .align(let alignment):
+            editSelection { engine, selection in
+                engine.arrange(selection) { SelectionGeometry.offsets(aligning: $0, alignment) }
+                return selection
+            }
+        case .distribute(let horizontally):
+            editSelection { engine, selection in
+                engine.arrange(selection) { SelectionGeometry.offsets(distributing: $0, horizontally: horizontally) }
+                return selection
+            }
+        case .openSource(let clip): onOpenSource?(clip)
+        case .copy: copySelection()
+        case .group: Task { await groupSelection() }
+        case .ungroup: ungroupSelection()
+        }
+    }
+
+    var selectedContent: (engine: SelectionEngine, selection: PageSelection, frame: CGRect)? {
+        guard let selection, let pageView = pageViews[selection.pageID], let page = pageView.page else { return nil }
+        let engine = SelectionEngine(page: page, drawings: pageView.currentDrawings)
+        return engine.bounds(of: selection).map { (engine, selection, $0) }
+    }
+
+    func copySelection() {
+        guard let (engine, selection, frame) = selectedContent else { return }
+        let objects = engine.objects(in: selection)
+        let needed = objects.reduce(into: Set<UUID>()) { $0.formUnion($1.assetIDs) }
+        onCopy?(SelectionClipboard(
+            ink: engine.ink(in: selection), objects: objects, assets: session.document.assets.filter { needed.contains($0.id) },
+            notebookID: session.id, pageID: selection.pageID, frame: frame))
+    }
+
+    func groupSelection() async {
+        guard let (engine, selected, frame) = selectedContent else { return }
+        var asset: AssetRecord?
+        if selected.hasInk {
+            asset = await session.storeGroupInk(engine.groupInk(selected, in: frame))
+            // Without its ink the group would lose content.
+            guard asset != nil else { return }
+        }
+        guard selection == selected else { return } // Changed while the file was written.
+        editSelection(assets: [asset].compactMap { $0 }) { $0.group($1, in: frame, inkAssetID: asset?.id) }
+    }
+
+    func ungroupSelection() {
+        guard let (engine, selected, _) = selectedContent, let id = selected.singleObject,
+              let group = engine.page.object(id).flatMap(ObjectGroup.init) else { return }
+        var ink: PKDrawing?
+        if let asset = group.inkAssetID {
+            ink = session.groupInk(asset)
+            guard ink != nil else {
+                session.notice = NoteEngineError.damagedDrawing.localizedDescription
+                return
+            }
+        }
+        editSelection { engine, _ in engine.ungroup(id, ink: ink) }
     }
 }
 

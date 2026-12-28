@@ -6,22 +6,29 @@ struct ContentsPanel: View {
     let session: NotebookSession
     @Environment(\.dismiss) private var dismiss
     @State private var tab = Tab.bookmarks
-    @State private var outline: [PDFOutlineItem]?
+    @State private var outline: [Located<PDFOutlineItem>]?
     @State private var query = ""
-    @State private var hits: [PDFSearchHit] = []
+    @State private var hits: [Located<PDFSearchHit>] = []
     @State private var isSearching = false
-    @State private var navigator: PDFNavigator?
+    @State private var navigators: [(asset: UUID, navigator: PDFNavigator)] = []
     @State private var renaming: Page?
     @State private var title = ""
 
+    /// An entry of one of the notebook's PDFs.
+    private struct Located<Item: Identifiable>: Identifiable where Item.ID == Int {
+        let asset: UUID
+        let item: Item
+        var id: String { "\(asset)-\(item.id)" }
+    }
+
     private enum Tab: String, CaseIterable { case bookmarks = "Bookmarks", outline = "Contents", search = "Search" }
 
-    /// The PDF the notebook was made from. Notebooks without one have only bookmarks.
-    private var asset: AssetRecord? { session.document.sourcePDF }
+    /// Notebooks without a PDF have only bookmarks.
+    private var hasPDF: Bool { session.document.sourcePDF != nil }
 
     var body: some View {
         VStack(spacing: 0) {
-            if asset == nil {
+            if !hasPDF {
                 Text("Bookmarks").font(.headline).padding(.vertical, 14)
             } else {
                 Picker("Section", selection: $tab) {
@@ -38,10 +45,13 @@ struct ContentsPanel: View {
         }
         .frame(width: 360, height: 500, alignment: .top)
         .task {
-            guard let asset, let url = session.assetURL(asset) else { return }
-            let navigator = PDFNavigator(url: url)
-            self.navigator = navigator
-            let items = await navigator.outline()
+            var items: [Located<PDFOutlineItem>] = []
+            for asset in session.document.sourcePDFs {
+                guard let url = session.assetURL(asset) else { continue }
+                let navigator = PDFNavigator(url: url)
+                navigators.append((asset.id, navigator))
+                items += await navigator.outline().map { Located(asset: asset.id, item: $0) }
+            }
             outline = items
             if !items.isEmpty, !session.document.pages.contains(where: { $0.bookmark != nil }) { tab = .outline }
         }
@@ -95,13 +105,13 @@ struct ContentsPanel: View {
     // MARK: Table of contents
 
     @ViewBuilder private var contents: some View {
-        if let outline, let asset {
+        if let outline {
             if outline.isEmpty {
                 EmptyState(systemImage: "list.bullet.indent", title: "No table of contents", message: "This PDF does not include one. Bookmarks can take its place.")
             } else {
-                list(outline, id: \.id) { item in
-                    let page = session.document.pageIndex(showing: item.pageIndex, of: asset.id)
-                    row(item.title, page: page, indent: item.level) { if let page { go(to: page) } }.disabled(page == nil)
+                list(outline, id: \.id) { entry in
+                    let page = session.document.pageIndex(showing: entry.item.pageIndex, of: entry.asset)
+                    row(entry.item.title, page: page, indent: entry.item.level) { if let page { go(to: page) } }.disabled(page == nil)
                 }
             }
         } else {
@@ -127,13 +137,14 @@ struct ContentsPanel: View {
             .background(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous).fill(Theme.hover))
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
-            if !hits.isEmpty, let asset {
-                Text(hits.count == PDFNavigator.maximumHits ? "First \(hits.count) results" : "\(hits.count) result\(hits.count == 1 ? "" : "s")")
+            if !hits.isEmpty {
+                Text(hits.count >= PDFNavigator.maximumHits ? "First \(hits.count) results" : "\(hits.count) result\(hits.count == 1 ? "" : "s")")
                     .font(.caption)
                     .foregroundStyle(Theme.secondaryText)
                     .padding(.bottom, 4)
-                list(hits, id: \.id) { hit in
-                    let page = session.document.pageIndex(showing: hit.pageIndex, of: asset.id)
+                list(hits, id: \.id) { entry in
+                    let hit = entry.item
+                    let page = session.document.pageIndex(showing: hit.pageIndex, of: entry.asset)
                     Button { if let page { show(hit, on: page) } } label: {
                         HStack(alignment: .firstTextBaseline) {
                             (Text(hit.before).foregroundStyle(Theme.secondaryText) + Text(hit.match).bold()
@@ -158,7 +169,7 @@ struct ContentsPanel: View {
             }
         }
         .task(id: query) {
-            guard let navigator, query.trimmingCharacters(in: .whitespaces).count > 1 else {
+            guard !navigators.isEmpty, query.trimmingCharacters(in: .whitespaces).count > 1 else {
                 hits = []
                 isSearching = false
                 return
@@ -166,7 +177,10 @@ struct ContentsPanel: View {
             try? await Task.sleep(for: .milliseconds(250)) // Wait for a pause in typing.
             guard !Task.isCancelled else { return }
             isSearching = true
-            let found = await navigator.search(query)
+            var found: [Located<PDFSearchHit>] = []
+            for (asset, navigator) in navigators where found.count < PDFNavigator.maximumHits {
+                found += await navigator.search(query).map { Located(asset: asset, item: $0) }
+            }
             guard !Task.isCancelled else { return }
             hits = found
             isSearching = false

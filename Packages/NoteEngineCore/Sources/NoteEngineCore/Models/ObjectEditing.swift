@@ -79,8 +79,7 @@ extension Page {
     public mutating func duplicateObject(_ id: UUID) -> UUID? {
         for layer in layers.indices {
             guard let index = layers[layer].objects.firstIndex(where: { $0.id == id }) else { continue }
-            var copy = layers[layer].objects[index].moved(dx: 16, dy: 16, on: size)
-            copy.id = UUID()
+            let copy = layers[layer].objects[index].moved(dx: 16, dy: 16, on: size).withFreshIDs()
             layers[layer].objects.insert(copy, at: index + 1)
             return copy.id
         }
@@ -131,11 +130,14 @@ public struct PDFClip: Hashable, Sendable {
 }
 
 extension NotebookDocument {
-    /// The imported PDF this notebook annotates. Clips are PDF assets too, but no page shows them.
-    public var sourcePDF: AssetRecord? {
+    /// The imported PDFs this notebook annotates. Clips and templates are PDF assets too, but not its
+    /// subject.
+    public var sourcePDFs: [AssetRecord] {
         let shown = Set(pages.compactMap(\.background.pdfAssetID))
-        return assets.first { shown.contains($0.id) }
+        return assets.filter { shown.contains($0.id) && $0.isTemplate != true }
     }
+
+    public var sourcePDF: AssetRecord? { sourcePDFs.first }
 
     /// Adds a page with the clip at the top and room for the solution below it.
     /// - Parameters:

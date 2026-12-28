@@ -1,4 +1,5 @@
 import NoteEngineCore
+import PhotosUI
 import SwiftUI
 
 struct EditorToolbar: View {
@@ -10,12 +11,17 @@ struct EditorToolbar: View {
     @State private var isShowingLayers = false
     @State private var isShowingContents = false
     @State private var isShowingHistory = false
+    @State private var isChoosingPhoto = false
+    @State private var photo: PhotosPickerItem?
+    @State private var importing: Insertion?
+
+    private enum Insertion { case picture, pdf }
 
     var body: some View {
         HStack(spacing: 2) {
             if model.settings.toolbar.edge == .top {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    WritingTools(tools: $tools, layout: model.settings.toolbar, axis: .horizontal).padding(.vertical, 2)
+                    WritingTools(session: session, tools: $tools, axis: .horizontal).padding(.vertical, 2)
                 }
                 ToolbarDivider()
             } else {
@@ -41,6 +47,7 @@ struct EditorToolbar: View {
                 }
                 .disabled(session.currentPage.background.pdfAssetID == nil && !session.isSelectingRegion)
             }
+            insertMenu
             Menu { ExportButtons(notebook: session.manifest, pageID: session.currentPage.id) } label: { MenuIcon(systemImage: "square.and.arrow.up") }
                 .accessibilityLabel("Export")
             moreMenu
@@ -49,6 +56,51 @@ struct EditorToolbar: View {
         .frame(height: 50)
         .background(Theme.elevated)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+
+    // MARK: Inserting
+
+    private var insertMenu: some View {
+        Menu {
+            Button("Photo library…", systemImage: "photo.on.rectangle") { isChoosingPhoto = true }
+            Button("Picture from Files…", systemImage: "photo.badge.plus") { importing = .picture }
+            if !session.document.isBoard {
+                Button("PDF pages after this page…", systemImage: "doc.badge.plus") { importing = .pdf }
+            }
+            Divider()
+            Button("Paste selection", systemImage: "doc.on.clipboard") { Task { await model.paste(into: session) } }
+                .disabled(model.clipboard == nil)
+                .keyboardShortcut("v", modifiers: .command)
+        } label: { MenuIcon(systemImage: "plus.square") }
+        .accessibilityLabel("Insert")
+        .photosPicker(isPresented: $isChoosingPhoto, selection: $photo, matching: .images)
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            photo = nil
+            Task {
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self) else { throw NoteEngineError.unreadable("The photo") }
+                    await model.insertPicture(data, named: "Photo", into: session)
+                } catch {
+                    model.show(error, title: "The photo could not be loaded")
+                }
+            }
+        }
+        .fileImporter(
+            isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } }),
+            allowedContentTypes: importing == .pdf ? [.pdf] : [.image]
+        ) { result in
+            guard case .success(let url) = result else { return }
+            Task {
+                if url.pathExtension.lowercased() == "pdf" { return await model.insertPDF(url, into: session) }
+                do {
+                    let data = try await url.withSecurityScope { try Data(contentsOf: url) }
+                    await model.insertPicture(data, named: url.deletingPathExtension().lastPathComponent, into: session)
+                } catch {
+                    model.show(error, title: "The picture could not be read")
+                }
+            }
+        }
     }
 
     // MARK: Page and view actions
@@ -80,8 +132,11 @@ struct EditorToolbar: View {
 /// Pens, eraser, lasso, object tool and colours, in the user's order. Horizontal in the toolbar,
 /// vertical beside the page.
 struct WritingTools: View {
+    let session: NotebookSession
     @Binding var tools: ToolSettings
-    let layout: ToolbarLayout
+    @Environment(AppModel.self) private var model
+    @State private var isShowingOptions = false
+    @State private var pageColors: [HexColor] = []
     let axis: Axis
     @State private var styledPen: PenKind?
     @State private var isEditingEraser = false
@@ -89,7 +144,7 @@ struct WritingTools: View {
     var body: some View {
         let stack = axis == .horizontal ? AnyLayout(HStackLayout(spacing: 2)) : AnyLayout(VStackLayout(spacing: 6))
         stack {
-            ForEach(layout.visible, id: \.self) { button($0) }
+            ForEach(model.settings.toolbar.visible, id: \.self) { button($0) }
             if axis == .horizontal {
                 ToolbarDivider()
             } else {
@@ -103,10 +158,28 @@ struct WritingTools: View {
         switch item.tool {
         case .pen(let kind): penButton(kind)
         case .eraser: eraserButton
-        case .lasso, .objects:
-            IconButton(title: item.displayName, systemImage: item.systemImage, isSelected: tools.selected == item.tool) { tools.select(item.tool) }
+        case .lasso:
+            IconButton(title: item.displayName, systemImage: item.systemImage, isSelected: tools.selected == .lasso) { tools.select(.lasso) }
                 .accessibilityIdentifier("tool-\(item.rawValue)")
+        case .objects: selectionButton(item)
         }
+    }
+
+    /// Like the pens: a second tap opens the options. A dot shows that a filter is on.
+    private func selectionButton(_ item: ToolbarTool) -> some View {
+        @Bindable var model = model
+        return IconButton(title: item.displayName, systemImage: item.systemImage, isSelected: tools.selected == .objects) {
+            guard tools.selected == .objects else { return tools.select(.objects) }
+            isShowingOptions = true
+            Task { pageColors = SelectionEngine.colors(in: await session.visibleInk(of: session.currentPage).values) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if !model.settings.selectionFilter.isDefault {
+                Circle().fill(Theme.warning).frame(width: 8, height: 8).padding(5).allowsHitTesting(false)
+            }
+        }
+        .popover(isPresented: $isShowingOptions) { SelectionOptions(filter: $model.settings.selectionFilter, colors: pageColors) }
+        .accessibilityIdentifier("tool-\(item.rawValue)")
     }
 
     /// Tapping a pen selects it; tapping the selected pen opens its settings.
@@ -249,26 +322,28 @@ private struct PenStyleEditor: View {
 private struct PaperEditor: View {
     let session: NotebookSession
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
     @State private var paper = Paper()
+    @State private var template: CustomTemplate?
+
+    private var showsSourcePDF: Bool { session.document.sourcePDFs.contains { $0.id == session.currentPage.background.pdfAssetID } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Paper").font(.headline)
-            PaperPicker(paper: $paper)
-            if case .pdf = session.currentPage.background {
+            if template == nil { PaperPicker(paper: $paper) }
+            if !session.document.isBoard {
+                Text("Your templates").font(.footnote.weight(.medium))
+                TemplatePicker(selected: template) { template = $0 }
+            }
+            if showsSourcePDF {
                 Text("This page comes from a PDF and keeps its background.").font(.footnote).foregroundStyle(Theme.secondaryText)
             }
             HStack {
-                Button("This page") {
-                    session.setPaper(paper, forAllPages: false)
-                    dismiss()
-                }
+                Button("This page") { apply(allPages: false) }
                 .buttonStyle(SecondaryButtonStyle())
                 Spacer()
-                Button("All pages") {
-                    session.setPaper(paper, forAllPages: true)
-                    dismiss()
-                }
+                Button("All pages") { apply(allPages: true) }
                 .buttonStyle(PrimaryButtonStyle())
             }
         }
@@ -277,5 +352,14 @@ private struct PaperEditor: View {
         .onAppear {
             if case .paper(let current) = session.currentPage.background { paper = current } else { paper = session.document.defaultPaper }
         }
+    }
+
+    private func apply(allPages: Bool) {
+        if let template {
+            Task { await model.applyTemplate(template, to: session, allPages: allPages) }
+        } else {
+            session.setPaper(paper, forAllPages: allPages)
+        }
+        dismiss()
     }
 }

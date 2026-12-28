@@ -92,12 +92,30 @@ final class LibraryModel {
             guard let known = try? await index.indexedNotebooks() else { return }
             for notebook in notebooks where notebook.kind == .pdf && !known.contains(notebook.id) {
                 guard !Task.isCancelled else { return }
-                guard let opened = try? await store.readNotebook(notebook.id),
-                      let asset = opened.document.sourcePDF else { continue }
-                let text = await PDFImporter.extractText(from: store.assetURL(notebook: notebook.id, asset: asset))
+                guard let text = await pdfText(of: notebook.id) else { continue }
                 guard !Task.isCancelled else { return }
                 try? await index.setText(text, for: notebook.id)
             }
+        }
+    }
+
+    /// Text of every page of a notebook. Paper and scanned pages yield empty strings.
+    private func pdfText(of id: UUID) async -> [String]? {
+        guard let opened = try? await store.readNotebook(id) else { return nil }
+        var texts: [UUID: [String]] = [:]
+        for asset in opened.document.sourcePDFs {
+            texts[asset.id] = await PDFImporter.extractText(from: store.assetURL(notebook: id, asset: asset))
+        }
+        return opened.document.pages.map { page in
+            guard case .pdf(let asset, let number, _) = page.background, let pages = texts[asset], pages.indices.contains(number) else { return "" }
+            return pages[number]
+        }
+    }
+
+    /// After PDF pages were added to a notebook.
+    func reindex(_ id: UUID) {
+        Task(priority: .background) {
+            if let text = await pdfText(of: id) { try? await index.setText(text, for: id) }
         }
     }
 
@@ -109,10 +127,15 @@ final class LibraryModel {
         return nil
     }
 
-    func create(title: String, folderID: UUID?, paper: Paper, pageSize: PageSize) async -> NotebookManifest? {
+    func create(
+        title: String, folderID: UUID?, paper: Paper, pageSize: PageSize, template: CustomTemplate? = nil
+    ) async -> NotebookManifest? {
         await perform("The notebook could not be created") {
-            let created = try await self.store.createNotebook(
-                title: title, folderID: folderID, paper: paper, pageSize: pageSize)
+            let created = if let template {
+                try await self.store.createNotebook(title: title, folderID: folderID, template: template, paper: paper)
+            } else {
+                try await self.store.createNotebook(title: title, folderID: folderID, paper: paper, pageSize: pageSize)
+            }
             self.replace(created)
             return created
         }

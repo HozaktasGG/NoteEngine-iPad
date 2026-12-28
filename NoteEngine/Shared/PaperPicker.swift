@@ -93,10 +93,12 @@ private struct PaperPreview: View {
 
 struct PageSizePicker: View {
     @Binding var size: PageSize
+    /// Whiteboards are chosen per notebook, not as a default for all.
+    var offersBoard = false
 
-    private enum Format: String, CaseIterable { case a4 = "A4", a3 = "A3", letter = "US Letter", custom = "Custom" }
+    private enum Format: String, CaseIterable { case a4 = "A4", a3 = "A3", letter = "US Letter", board = "Whiteboard", custom = "Custom" }
 
-    private static let standard: [(Format, PageSize)] = [(.a4, .a4), (.a3, .a3), (.letter, .usLetter)]
+    private static let standard: [(Format, PageSize)] = [(.a4, .a4), (.a3, .a3), (.letter, .usLetter), (.board, .board)]
 
     private var format: Format {
         Self.standard.first { $0.1 == size || $0.1.swapped == size }?.0 ?? .custom
@@ -104,9 +106,13 @@ struct PageSizePicker: View {
 
     var body: some View {
         Picker("Size", selection: Binding(get: { format }, set: select)) {
-            ForEach(Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            ForEach(Format.allCases.filter { offersBoard || $0 != .board }, id: \.self) { Text($0.rawValue).tag($0) }
         }
-        if format == .custom {
+        if format == .board {
+            Text("One large canvas of about 3.5 × 3.5 m that scrolls in all directions.")
+                .font(.footnote)
+                .foregroundStyle(Theme.secondaryText)
+        } else if format == .custom {
             millimetres("Width", $size.width)
             millimetres("Height", $size.height)
         } else {

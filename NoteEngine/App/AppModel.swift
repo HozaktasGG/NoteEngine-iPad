@@ -1,5 +1,6 @@
 import NoteEngineCore
 import Observation
+import PencilKit
 import SwiftUI
 import UIKit
 
@@ -54,6 +55,8 @@ final class AppModel {
     var sharedFile: SharedFile?
     /// Confirms something that happened out of sight, with a way to get there.
     var toast: Toast?
+    private(set) var clipboard: SelectionClipboard?
+    private(set) var templates: [CustomTemplate] = []
     /// Where the last clip went; offered first for the next one.
     private(set) var lastClipTarget: UUID?
     var isCreatingNotebook = false
@@ -83,6 +86,7 @@ final class AppModel {
         settings = await store.loadSettings()
         await library.purgeExpired()
         await library.reload()
+        templates = await store.templates()
         if !library.damaged.isEmpty {
             alert = AppAlert(
                 title: "\(library.damaged.count) notebook(s) could not be read",
@@ -330,7 +334,7 @@ final class AppModel {
         if url.standardizedFileURL.path.hasPrefix(inbox + "/") { try? FileManager.default.removeItem(at: url) }
     }
 
-    enum ExportFormat { case annotatedPDF, originalPDF, notebook, pageImage(UUID) }
+    enum ExportFormat { case annotatedPDF, originalPDF, notebook, pageImage(UUID), selectedPages(Set<UUID>) }
 
     func export(_ id: UUID, as format: ExportFormat) async {
         guard let notebook = library.notebook(id) else { return }
@@ -349,6 +353,10 @@ final class AppModel {
             switch format {
             case .annotatedPDF:
                 url = try await exporter.annotatedPDF(of: notebook) { progress in
+                    Task { @MainActor [weak self] in self?.updateProgress(progress) }
+                }
+            case .selectedPages(let pages):
+                url = try await exporter.annotatedPDF(of: notebook, pages: pages) { progress in
                     Task { @MainActor [weak self] in self?.updateProgress(progress) }
                 }
             case .originalPDF: url = try await exporter.originalPDF(of: notebook)
@@ -425,6 +433,149 @@ final class AppModel {
         }
     }
 
+    // MARK: Pages
+
+    /// Copies pages, with ink, layers and objects, to the end of another notebook or into a new one.
+    func copyPages(_ ids: Set<UUID>, of session: NotebookSession, into target: ClipTarget) async {
+        await session.flush()
+        guard !session.hasUnsavedChanges else {
+            alert = AppAlert(title: "Not copied", message: "The latest changes could not be saved, so the copy would be incomplete.")
+            return
+        }
+        activity = BlockingActivity(title: "Copying pages")
+        defer { activity = nil }
+        let pages = session.document.pages.map(\.id).filter(ids.contains)
+        do {
+            let id: UUID
+            var first = 0
+            switch target {
+            case .newNotebook(let title):
+                let notebook = try await store.createNotebook(title: title, folderID: session.manifest.folderID, copying: pages, of: session.id)
+                library.add(notebook)
+                id = notebook.id
+            case .notebook(let existing):
+                id = existing
+                if let open = tabs.first(where: { $0.id == id }) {
+                    let prepared = try await store.preparePages(pages, of: session.id, for: id)
+                    first = open.document.pages.count
+                    open.insert(prepared.pages, assets: prepared.assets, at: first)
+                } else {
+                    let manifest = try await store.copyPages(pages, of: session.id, into: id)
+                    library.replace(manifest)
+                    first = manifest.pageCount - pages.count
+                }
+                library.reindex(id)
+            }
+            toast = Toast(
+                text: "\(pages.count) page\(pages.count == 1 ? "" : "s") copied to “\(library.notebook(id)?.title ?? "notebook")”", notebookID: id, page: first)
+        } catch {
+            show(error, title: "The pages could not be copied")
+        }
+    }
+
+    /// Adds all pages of a PDF behind the current page.
+    func insertPDF(_ url: URL, into session: NotebookSession) async {
+        activity = BlockingActivity(title: "Adding \(url.lastPathComponent)")
+        defer { activity = nil }
+        do {
+            try await url.withSecurityScope {
+                let sizes = await Task.detached { PDFSource(url: url)?.pageSizes }.value
+                guard let sizes else { throw NoteEngineError.invalidPDF }
+                let asset = try await store.addAsset(from: url, originalName: url.lastPathComponent, to: session.id)
+                let pages = sizes.enumerated().map { Page(size: $1, background: .pdf(assetID: asset.id, pageIndex: $0, rotation: 0)) }
+                let index = session.currentPageIndex + 1
+                session.insert(pages, assets: [asset], at: index)
+                session.canvas?.scroll(toPage: index, animated: true)
+            }
+            await session.flush()
+            library.reindex(session.id)
+        } catch {
+            show(error, title: "The PDF could not be added")
+        }
+    }
+
+    // MARK: Pictures and clipboard
+
+    func insertPicture(_ data: Data, named name: String, into session: NotebookSession) async {
+        do {
+            let picture = try await Task.detached { try AssetImporter.preparePicture(data, named: name) }.value
+            defer { try? FileManager.default.removeItem(at: picture.url) }
+            let asset = try await store.addAsset(from: picture.url, originalName: name, to: session.id)
+            // At most half the page wide, so that there is room to write next to it.
+            let page = session.currentPage.size
+            let factor = min(1, min(page.width / 2, 400) / picture.size.width, min(page.height / 2, 400) / picture.size.height)
+            let object = CanvasObject(
+                type: ImageObject.objectType, x: 0, y: 0, width: picture.size.width * factor, height: picture.size.height * factor,
+                payload: ImageObject(assetID: asset.id).payload)
+            settings.tools.select(.objects)
+            _ = await session.add(PKDrawing(), [object], assets: [asset], frame: object.boundingBox) { _, center in
+                CGPoint(x: center.x - object.width / 2, y: center.y - object.height / 2)
+            }
+        } catch {
+            show(error, title: "The picture could not be added")
+        }
+    }
+
+    func copy(_ content: SelectionClipboard) {
+        clipboard = content
+        toast = nil
+    }
+
+    func paste(into session: NotebookSession) async {
+        guard let clipboard else { return }
+        do {
+            try await store.shareAssets(clipboard.assets, of: clipboard.notebookID, with: session.id)
+            settings.tools.select(.objects)
+            _ = await session.add(clipboard.ink, clipboard.objects, assets: clipboard.assets, frame: clipboard.frame) { page, center in
+                // Next to the original on the same page, in the same place on another, in view on a whiteboard.
+                if page.id == clipboard.pageID { return CGPoint(x: clipboard.frame.minX + 16, y: clipboard.frame.minY + 16) }
+                return page.size.isBoard ? CGPoint(x: center.x - clipboard.frame.width / 2, y: center.y - clipboard.frame.height / 2) : clipboard.frame.origin
+            }
+        } catch {
+            show(error, title: "The selection could not be pasted")
+        }
+    }
+
+    // MARK: Paper templates
+
+    func addTemplate(from url: URL) async -> CustomTemplate? {
+        do {
+            return try await url.withSecurityScope {
+                let (file, size) = try await AssetImporter.makeTemplate(from: url)
+                defer { try? FileManager.default.removeItem(at: file) }
+                let template = CustomTemplate(name: url.deletingPathExtension().lastPathComponent, size: size)
+                try await store.addTemplate(template, file: file)
+                templates = await store.templates()
+                return template
+            }
+        } catch {
+            show(error, title: "The template could not be added")
+            return nil
+        }
+    }
+
+    func renameTemplate(_ template: CustomTemplate, to name: String) async {
+        do { try await store.renameTemplate(template, to: name) } catch { show(error, title: "The template could not be renamed") }
+        templates = await store.templates()
+    }
+
+    func deleteTemplate(_ template: CustomTemplate) async {
+        do { try await store.deleteTemplate(template.id) } catch { show(error, title: "The template could not be deleted") }
+        templates = await store.templates()
+    }
+
+    func applyTemplate(_ template: CustomTemplate, to session: NotebookSession, allPages: Bool) async {
+        do {
+            let known = session.document.assets.first { $0.isTemplate == true && $0.originalName == template.name }
+            let asset = if let known { known } else {
+                try await store.addAsset(from: store.templateURL(template.id), originalName: template.name, to: session.id, isTemplate: true)
+            }
+            session.setTemplate(asset, forAllPages: allPages)
+        } catch {
+            show(error, title: "The template could not be used")
+        }
+    }
+
     /// Goes back to the page a clip was taken from.
     func openSource(of clip: PDFClip) async {
         guard library.notebook(clip.sourceNotebookID)?.isDeleted == false else {
@@ -486,6 +637,7 @@ final class AppModel {
             let summary = try await url.withSecurityScope { try await store.restoreBackup(from: url, mode: mode) }
             if let restored = summary.settings { settings = restored }
             await library.reload()
+            templates = await store.templates()
             alert = AppAlert(title: "Backup restored", message: Self.describe(summary))
         } catch {
             show(error, title: "The backup could not be restored")

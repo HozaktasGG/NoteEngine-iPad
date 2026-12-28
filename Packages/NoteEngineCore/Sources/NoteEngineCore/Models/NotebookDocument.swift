@@ -11,6 +11,8 @@ public struct NotebookDocument: Hashable, Sendable, Codable {
     /// Applied to newly added pages.
     public var defaultPaper: Paper
     public var defaultPageSize: PageSize
+    /// Set when new pages use a custom template instead of `defaultPaper`.
+    public var defaultBackground: PageBackground?
 
     public init(pages: [Page], assets: [AssetRecord] = [], defaultPaper: Paper, defaultPageSize: PageSize) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -28,12 +30,24 @@ public struct NotebookDocument: Hashable, Sendable, Codable {
 
     public var layerIDs: Set<UUID> { Set(pages.flatMap { $0.layers.map(\.id) }) }
 
+    /// Whiteboards consist of one huge page, or several.
+    public var isBoard: Bool { pages[0].size.isBoard }
+
     // MARK: Page operations
+
+    /// Inserts pages prepared by `WorkspaceStore.preparePages`, or pages of an added PDF.
+    public mutating func insert(_ newPages: [Page], assets newAssets: [AssetRecord], at index: Int) {
+        assets += newAssets.filter { asset in !assets.contains { $0.id == asset.id } }
+        pages.insert(contentsOf: newPages, at: min(max(index, 0), pages.count))
+    }
 
     /// Inserts a blank page using the notebook defaults and returns it.
     @discardableResult
     public mutating func insertBlankPage(at index: Int, size: PageSize? = nil) -> Page {
-        let page = Page(size: size ?? defaultPageSize, background: .paper(defaultPaper))
+        let size = size ?? defaultPageSize
+        // A template made for another format would be distorted.
+        let background = size == defaultPageSize ? defaultBackground : nil
+        let page = Page(size: size, background: background ?? .paper(defaultPaper))
         pages.insert(page, at: min(max(index, 0), pages.count))
         return page
     }
@@ -109,7 +123,7 @@ extension Page {
             pairs.append(LayerCopy(source: source, copy: fresh))
             if activeLayerID == source { copy.activeLayerID = fresh }
             for object in copy.layers[index].objects.indices {
-                copy.layers[index].objects[object].id = UUID()
+                copy.layers[index].objects[object] = copy.layers[index].objects[object].withFreshIDs()
             }
         }
         return (copy, pairs)

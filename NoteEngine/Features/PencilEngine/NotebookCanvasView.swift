@@ -5,7 +5,9 @@ struct NotebookCanvasView: UIViewControllerRepresentable {
     let session: NotebookSession
     @Binding var tools: ToolSettings
     let allowsFingerDrawing: Bool
+    let filter: SelectionFilter
     let onTouch: () -> Void
+    let onCopy: (SelectionClipboard) -> Void
     let onOpenSource: (PDFClip) -> Void
 
     func makeUIViewController(context: Context) -> NotebookCanvasController {
@@ -17,7 +19,9 @@ struct NotebookCanvasView: UIViewControllerRepresentable {
         controller.onToolsChange = { tools.wrappedValue = $0 }
         controller.onTouch = onTouch
         controller.onOpenSource = onOpenSource
+        controller.onCopy = onCopy
         controller.update(
-            tools: self.tools, allowsFingerDrawing: allowsFingerDrawing, isSelectingRegion: session.isSelectingRegion)
+            tools: self.tools, allowsFingerDrawing: allowsFingerDrawing, isSelectingRegion: session.isSelectingRegion,
+            filter: filter)
     }
 }

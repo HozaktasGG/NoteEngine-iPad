@@ -17,6 +17,7 @@ public struct AppSettings: Hashable, Sendable, Codable {
     public var showsPageStrip = true
     public var tools = ToolSettings()
     public var toolbar = ToolbarLayout()
+    public var selectionFilter = SelectionFilter()
     public var lastBackupAt: Date?
 
     public static let accents = [
@@ -27,7 +28,7 @@ public struct AppSettings: Hashable, Sendable, Codable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case theme, accent, defaultPaper, defaultPageSize, allowsFingerDrawing, showsPageStrip, tools, toolbar, lastBackupAt
+        case theme, accent, defaultPaper, defaultPageSize, allowsFingerDrawing, showsPageStrip, tools, toolbar, selectionFilter, lastBackupAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,6 +46,7 @@ public struct AppSettings: Hashable, Sendable, Codable {
         showsPageStrip = value(.showsPageStrip, defaults.showsPageStrip)
         tools = value(.tools, defaults.tools)
         toolbar = value(.toolbar, defaults.toolbar)
+        selectionFilter = value(.selectionFilter, defaults.selectionFilter)
         lastBackupAt = value(.lastBackupAt, defaults.lastBackupAt)
     }
 }

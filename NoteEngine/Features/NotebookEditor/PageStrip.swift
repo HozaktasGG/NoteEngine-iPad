@@ -9,7 +9,8 @@ struct PageThumbnail: View {
     @State private var image: UIImage?
 
     var body: some View {
-        let height = min(max(width * page.size.height / page.size.width, width * 0.5), width * 1.6)
+        // A whiteboard shows its used area, whatever shape that has.
+        let height = page.size.isBoard ? width : min(max(width * page.size.height / page.size.width, width * 0.5), width * 1.6)
         ZStack {
             Color.white
             if let image { Image(uiImage: image).resizable().scaledToFit() }
@@ -152,6 +153,7 @@ struct PageOverview: View {
     @State private var isSelecting = false
     @State private var selection: Set<UUID> = []
     @State private var dropTarget: UUID?
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         NavigationStack {
@@ -176,11 +178,52 @@ struct PageOverview: View {
                         Button("Select") { isSelecting = true }
                     }
                 }
+                if isSelecting {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        copyMenu
+                        Spacer()
+                        Button("Export as PDF", systemImage: "square.and.arrow.up") {
+                            let pages = selection
+                            // The share sheet cannot open on top of this one.
+                            dismiss()
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(600))
+                                await model.export(session.id, as: .selectedPages(pages))
+                            }
+                        }
+                        .labelStyle(.titleAndIcon)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { if isSelecting { endSelection() } else { dismiss() } }
                 }
             }
         }
+    }
+
+    private var copyMenu: some View {
+        Menu("Copy to…", systemImage: "doc.on.doc") {
+            Button("New notebook", systemImage: "square.and.pencil") {
+                copy(to: .newNotebook(title: "\(session.manifest.title) – Pages"))
+            }
+            Section("Add to the end of") {
+                ForEach(targets) { notebook in Button(notebook.title) { copy(to: .notebook(notebook.id)) } }
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .disabled(selection.isEmpty)
+    }
+
+    private var targets: [NotebookManifest] {
+        let open = Set(model.tabs.map(\.id))
+        return Array(model.library.notebooks.filter { !$0.isDeleted && !$0.isArchived && $0.id != session.id }
+            .sorted { open.contains($0.id) != open.contains($1.id) ? open.contains($0.id) : $0.modifiedAt > $1.modifiedAt }.prefix(12))
+    }
+
+    private func copy(to target: AppModel.ClipTarget) {
+        let pages = selection
+        dismiss()
+        Task { await model.copyPages(pages, of: session, into: target) }
     }
 
     private func endSelection() {

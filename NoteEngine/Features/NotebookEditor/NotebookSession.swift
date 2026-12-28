@@ -14,6 +14,19 @@ protocol CanvasControlling: AnyObject {
     func zoomToFitPage()
     /// Scrolls to an area of a page, in page coordinates, and marks it for a moment.
     func reveal(_ areas: [CGRect], onPage index: Int)
+    func select(_ selection: PageSelection?)
+    /// Middle of the visible area, in coordinates of the page there.
+    var visibleCenter: (page: Int, point: CGPoint) { get }
+}
+
+/// Copied content, for pasting on any page of any notebook.
+struct SelectionClipboard {
+    let ink: PKDrawing
+    let objects: [CanvasObject]
+    let assets: [AssetRecord]
+    let notebookID: UUID
+    let pageID: UUID
+    let frame: CGRect
 }
 
 /// An area of a page, in page coordinates.
@@ -156,6 +169,16 @@ final class NotebookSession: Identifiable {
         return result
     }
 
+    /// The same without waiting, if everything is in memory.
+    func cachedVisibleInk(of page: Page) -> [UUID: PKDrawing]? {
+        var result: [UUID: PKDrawing] = [:]
+        for layer in page.layers where layer.isVisible {
+            guard let drawing = drawings[layer.id] else { return nil }
+            result[layer.id] = drawing
+        }
+        return result
+    }
+
     func thumbnailKey(for page: Page) -> String {
         "\(token)-\(page.id.uuidString)-\(pageRevisions[page.id] ?? 0)"
     }
@@ -201,9 +224,15 @@ final class NotebookSession: Identifiable {
     func setPaper(_ paper: Paper, forAllPages: Bool) {
         let current = currentPage.id
         edit { document in
-            if forAllPages { document.defaultPaper = paper }
+            let subjects = Set(document.sourcePDFs.map(\.id))
+            if forAllPages {
+                document.defaultPaper = paper
+                document.defaultBackground = nil
+            }
             for index in document.pages.indices where forAllPages || document.pages[index].id == current {
-                if case .paper = document.pages[index].background { document.pages[index].background = .paper(paper) }
+                // Pages of an imported PDF keep it; paper and templates are replaced.
+                let shown = document.pages[index].background.pdfAssetID
+                if !(shown.map(subjects.contains) ?? false) { document.pages[index].background = .paper(paper) }
             }
         }
     }
@@ -261,14 +290,74 @@ final class NotebookSession: Identifiable {
 
     // MARK: Objects
 
-    func updateObject(_ object: CanvasObject, onPage id: UUID) { edit { $0.updatePage(id) { $0.updateObject(object.id) { $0 = object } } } }
+    /// Replaces a page, the ink of some of its layers and adds the files they need, as one undo step.
+    func replace(_ page: Page, ink: [UUID: PKDrawing], assets: [AssetRecord] = []) {
+        var changed = document
+        changed.updatePage(page.id) { $0 = page }
+        changed.assets += assets.filter { asset in !changed.assets.contains { $0.id == asset.id } }
+        guard changed != document || !ink.isEmpty else { return }
+        apply(Change(document: changed == document ? nil : changed, ink: ink))
+    }
 
-    func deleteObject(_ objectID: UUID, onPage id: UUID) { edit { $0.updatePage(id) { $0.deleteObject(objectID) } } }
+    /// Nil, with a notice to the user, when the file could not be written.
+    func storeGroupInk(_ ink: PKDrawing) async -> AssetRecord? {
+        do {
+            return try await store.addInkAsset(ink.dataRepresentation(), to: id)
+        } catch {
+            notice = error.localizedDescription
+            return nil
+        }
+    }
 
-    func duplicateObject(_ objectID: UUID, onPage id: UUID) -> UUID? {
-        var copy: UUID?
-        edit { $0.updatePage(id) { copy = $0.duplicateObject(objectID) } }
-        return copy
+    func groupInk(_ asset: UUID) -> PKDrawing? {
+        document.assets.first { $0.id == asset }.flatMap { AssetCache.shared.drawing(at: store.assetURL(notebook: id, asset: $0)) }
+    }
+
+    /// Adds ink and objects to the active layer of the visible page and selects them.
+    /// - Parameter place: turns the frame of the content and the page size into its new position
+    func add(_ ink: PKDrawing, _ objects: [CanvasObject], assets: [AssetRecord], frame: CGRect, place: (Page, CGPoint) -> CGPoint) async -> Bool {
+        let center = canvas?.visibleCenter ?? (currentPageIndex, CGPoint(x: currentPage.size.width / 2, y: currentPage.size.height / 2))
+        guard document.pages.indices.contains(center.page) else { return false }
+        let page = document.pages[center.page]
+        guard page.activeLayer.isVisible, !page.activeLayer.isLocked else {
+            notice = "“\(page.activeLayer.name)” is hidden or locked. Choose another layer first."
+            return false
+        }
+        guard let current = await drawing(for: page.activeLayerID), document.pages.contains(page) else { return false }
+        var origin = place(page, center.point)
+        // At least a corner must be on the page.
+        origin.x = min(max(origin.x, 0), max(page.size.width - min(frame.width, 60), 0))
+        origin.y = min(max(origin.y, 0), max(page.size.height - min(frame.height, 60), 0))
+        let dx = origin.x - frame.minX, dy = origin.y - frame.minY
+        var engine = SelectionEngine(page: page, drawings: [page.activeLayerID: current])
+        let moved = objects.map { object -> CanvasObject in
+            var copy = object.withFreshIDs()
+            copy.x += dx
+            copy.y += dy
+            return copy
+        }
+        let selection = engine.add(ink.transformed(using: CGAffineTransform(translationX: dx, y: dy)), moved, to: page.activeLayerID)
+        replace(engine.page, ink: engine.changedInk, assets: assets)
+        canvas?.select(selection)
+        return true
+    }
+
+    /// Inserts pages whose files are already in the package.
+    func insert(_ pages: [Page], assets: [AssetRecord], at index: Int) { edit { $0.insert(pages, assets: assets, at: index) } }
+
+    /// Uses a custom template on the current page, or on all pages without a PDF and on new ones.
+    func setTemplate(_ asset: AssetRecord, forAllPages: Bool) {
+        let current = currentPage.id
+        edit { document in
+            if !document.assets.contains(asset) { document.assets.append(asset) }
+            let background = PageBackground.pdf(assetID: asset.id, pageIndex: 0, rotation: 0)
+            let subjects = Set(document.sourcePDFs.map(\.id))
+            if forAllPages { document.defaultBackground = background }
+            for index in document.pages.indices where forAllPages || document.pages[index].id == current {
+                let page = document.pages[index]
+                if !(page.background.pdfAssetID.map(subjects.contains) ?? false) { document.pages[index].background = background }
+            }
+        }
     }
 
     /// Adds a page with a clip whose file is already among the assets.

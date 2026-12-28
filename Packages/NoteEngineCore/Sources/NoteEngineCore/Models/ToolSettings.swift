@@ -56,7 +56,7 @@ public enum EditorTool: Hashable, Sendable, Codable {
     case eraser
     /// Selects ink.
     case lasso
-    /// Selects, moves and resizes objects such as PDF clips.
+    /// Selects ink and objects together, with filters.
     case objects
 }
 

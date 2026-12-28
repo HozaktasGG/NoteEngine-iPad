@@ -19,9 +19,9 @@ struct EditorView: View {
                         .id(ObjectIdentifier(focused))
                 }
                 HStack(spacing: 0) {
-                    if model.settings.toolbar.edge == .left { rail }
+                    if model.settings.toolbar.edge == .left { rail(focused) }
                     panes
-                    if model.settings.toolbar.edge == .right { rail }
+                    if model.settings.toolbar.edge == .right { rail(focused) }
                 }
             }
             .background(Theme.background.ignoresSafeArea())
@@ -31,10 +31,10 @@ struct EditorView: View {
     }
 
     /// Writing tools beside the page. They stay in full screen, where the top toolbar disappears.
-    private var rail: some View {
+    private func rail(_ session: NotebookSession) -> some View {
         @Bindable var model = model
         return ScrollView(.vertical, showsIndicators: false) {
-            WritingTools(tools: $model.settings.tools, layout: model.settings.toolbar, axis: .vertical).padding(.vertical, 8)
+            WritingTools(session: session, tools: $model.settings.tools, axis: .vertical).padding(.vertical, 8)
         }
         .frame(width: 52)
         .background(Theme.elevated.ignoresSafeArea(edges: .bottom))
@@ -110,7 +110,8 @@ private struct EditorPane: View {
             if model.isSplit && !model.isFullScreen { header }
             NotebookCanvasView(
                 session: session, tools: $model.settings.tools, allowsFingerDrawing: model.settings.allowsFingerDrawing,
-                onTouch: { model.focus(session.id) }, onOpenSource: { clip in Task { await model.openSource(of: clip) } })
+                filter: model.settings.selectionFilter, onTouch: { model.focus(session.id) },
+                onCopy: { model.copy($0) }, onOpenSource: { clip in Task { await model.openSource(of: clip) } })
                 .id(ObjectIdentifier(session)) // Restoring a version replaces the session of the same notebook.
                 .ignoresSafeArea(edges: model.isFullScreen && !model.isSplit ? .all : [])
                 .overlay(alignment: .top) {

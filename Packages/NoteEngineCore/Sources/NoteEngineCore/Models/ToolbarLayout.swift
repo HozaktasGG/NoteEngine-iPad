@@ -21,7 +21,7 @@ public enum ToolbarTool: String, Hashable, Sendable, Codable, CaseIterable {
         switch self {
         case .eraser: "Eraser"
         case .lasso: "Lasso"
-        case .objects: "Move objects"
+        case .objects: "Select"
         default: if case .pen(let kind) = tool { kind.displayName } else { rawValue.capitalized }
         }
     }

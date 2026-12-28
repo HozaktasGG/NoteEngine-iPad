@@ -229,6 +229,18 @@ public actor WorkspaceStore {
 
     public func readInk(notebook id: UUID, layer: UUID) throws -> Data? { try package(id).readInk(layer) }
 
+    /// Stores ink of a group as an asset, in the format of the ink files.
+    public func addInkAsset(_ payload: Data, to id: UUID) throws -> AssetRecord {
+        let package = try package(id)
+        try package.createDirectories()
+        let asset = AssetRecord(fileExtension: "ink", originalName: "Group")
+        try AtomicFile.write(InkFile.wrap(payload), to: package.assetURL(asset))
+        return asset
+    }
+
+    /// Reads ink stored by `addInkAsset`. Usable on any thread.
+    public nonisolated static func readInkAsset(at url: URL) throws -> Data { try InkFile.unwrap(Data(contentsOf: url)) }
+
     public func copyInk(notebook id: UUID, _ copies: [LayerCopy]) throws {
         let package = try package(id)
         try package.copyInk(copies, from: package)
@@ -238,13 +250,123 @@ public actor WorkspaceStore {
         NotebookPackage(url: packageURL(id)).assetURL(asset)
     }
 
+    // MARK: Templates
+
+    private var templateStore: TemplateStore {
+        TemplateStore(directory: root.appendingPathComponent(TemplateStore.directoryName, isDirectory: true))
+    }
+
+    public func templates() -> [CustomTemplate] { templateStore.all() }
+
+    public nonisolated func templateURL(_ id: UUID) -> URL {
+        TemplateStore(directory: root.appendingPathComponent(TemplateStore.directoryName, isDirectory: true)).fileURL(id)
+    }
+
+    /// - Parameter file: a PDF whose first page is the paper
+    public func addTemplate(_ template: CustomTemplate, file: URL) throws { try templateStore.add(template, file: file) }
+
+    public func renameTemplate(_ template: CustomTemplate, to name: String) throws {
+        var renamed = template
+        renamed.name = name
+        try templateStore.save(renamed)
+    }
+
+    /// Notebooks that use the template keep their own copy.
+    public func deleteTemplate(_ id: UUID) throws { try templateStore.delete(id) }
+
+    /// Creates a notebook whose pages, including later ones, use a custom template.
+    public func createNotebook(title: String, folderID: UUID?, template: CustomTemplate, paper: Paper) throws -> NotebookManifest {
+        let asset = AssetRecord(fileExtension: "pdf", originalName: template.name, isTemplate: true)
+        let background = PageBackground.pdf(assetID: asset.id, pageIndex: 0, rotation: 0)
+        var document = NotebookDocument(
+            pages: [Page(size: template.size, background: background)], assets: [asset], defaultPaper: paper, defaultPageSize: template.size)
+        document.defaultBackground = background
+        return try install(NotebookManifest(title: title, folderID: folderID, pageCount: 1)) { package in
+            try fileManager.copyItem(at: templateStore.fileURL(template.id), to: package.assetURL(asset))
+            try package.writeDocument(document)
+        }
+    }
+
+    // MARK: Copying pages
+
+    /// Copies pages into another notebook's package without changing its document. The caller inserts
+    /// the result into the document and saves it, or passes it to an open editor.
+    public func preparePages(_ ids: [UUID], of source: UUID, for target: UUID) throws -> (pages: [Page], assets: [AssetRecord]) {
+        let from = try package(source), to = try package(target)
+        try to.createDirectories()
+        let document = try readNotebook(source).document
+        var pages: [Page] = [], used = Set<UUID>()
+        for page in document.pages where ids.contains(page.id) {
+            let (copy, layers) = page.copyWithFreshIDs()
+            try to.copyInk(layers, from: from)
+            if let id = page.background.pdfAssetID { used.insert(id) }
+            used.formUnion(page.layers.flatMap(\.objects).flatMap(\.assetIDs))
+            pages.append(copy)
+        }
+        let assets = document.assets.filter { used.contains($0.id) }
+        try shareAssets(assets, of: source, with: target)
+        return (pages, assets)
+    }
+
+    /// Gives a notebook files of another one. Assets keep their id, so sharing one twice stores it once.
+    public func shareAssets(_ assets: [AssetRecord], of source: UUID, with target: UUID) throws {
+        guard source != target else { return }
+        let from = try package(source), to = try package(target)
+        try to.createDirectories()
+        for asset in assets where !fileManager.fileExists(atPath: to.assetURL(asset).path) {
+            try link(from.assetURL(asset), to: to.assetURL(asset))
+        }
+    }
+
+    /// Appends copies of pages to a notebook that no editor has open.
+    public func copyPages(_ ids: [UUID], of source: UUID, into target: UUID) throws -> NotebookManifest {
+        var document = try readNotebook(target).document
+        let prepared = try preparePages(ids, of: source, for: target)
+        document.insert(prepared.pages, assets: prepared.assets, at: document.pages.count)
+        try createVersion(of: target, reason: .automatic)
+        return try save(notebook: target, document: document, ink: [:])
+    }
+
+    /// Creates a notebook from copies of pages.
+    public func createNotebook(title: String, folderID: UUID?, copying ids: [UUID], of source: UUID) throws -> NotebookManifest {
+        let original = try readNotebook(source).document
+        let pages = original.pages.filter { ids.contains($0.id) }
+        guard let first = pages.first else { throw NoteEngineError.notebookNotFound }
+        let showsPDF = pages.contains { page in original.sourcePDFs.contains { $0.id == page.background.pdfAssetID } }
+        // Starts with a placeholder page, because a notebook is never empty.
+        var manifest = try install(
+            NotebookManifest(title: title, kind: showsPDF ? .pdf : .notebook, folderID: folderID, pageCount: 1)
+        ) { package in
+            try package.writeDocument(NotebookDocument(
+                pages: [Page(size: first.size, background: .paper(original.defaultPaper))], defaultPaper: original.defaultPaper,
+                defaultPageSize: original.defaultPageSize))
+        }
+        do {
+            var document = try readNotebook(manifest.id).document
+            let prepared = try preparePages(ids, of: source, for: manifest.id)
+            document.pages = prepared.pages
+            document.assets = prepared.assets
+            manifest = try save(notebook: manifest.id, document: document, ink: [:])
+            return manifest
+        } catch {
+            try? fileManager.removeItem(at: packageURL(manifest.id))
+            throw error
+        }
+    }
+
+    /// Asset files never change, so copies on the same volume can share their storage.
+    private func link(_ source: URL, to destination: URL) throws {
+        do { try fileManager.linkItem(at: source, to: destination) } catch { try fileManager.copyItem(at: source, to: destination) }
+    }
+
     // MARK: Clips
 
     /// Copies a file into a notebook's assets. It takes effect once a saved document lists the record.
-    public func addAsset(from source: URL, originalName: String, to id: UUID) throws -> AssetRecord {
+    public func addAsset(from source: URL, originalName: String, to id: UUID, isTemplate: Bool = false) throws -> AssetRecord {
         let package = try package(id)
         try package.createDirectories()
-        let asset = AssetRecord(fileExtension: source.pathExtension.lowercased(), originalName: originalName)
+        let asset = AssetRecord(
+            fileExtension: source.pathExtension.lowercased(), originalName: originalName, isTemplate: isTemplate)
         // Copied under a temporary name, so an interrupted copy never looks like an asset.
         let temporary = package.assetsDirectory.appendingPathComponent(AtomicFile.temporaryPrefix + asset.fileName)
         do {
@@ -439,6 +561,8 @@ public actor WorkspaceStore {
             guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { return nil }
             return (id, try? readOrRebuildManifest(at: url))
         })
+
+        try templateStore.merge(TemplateStore(directory: staged.appendingPathComponent(TemplateStore.directoryName, isDirectory: true)))
 
         switch mode {
         case .merge:

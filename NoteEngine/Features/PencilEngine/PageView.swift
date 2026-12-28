@@ -18,7 +18,9 @@ final class PageView: UIView {
     private var layerRendering: Task<Void, Never>?
     private var cover: UIView?
     private var content: PageBackgroundContent?
-    let objects = ObjectEditingView(frame: .zero)
+    /// The part of the page, in page coordinates, that the layer images show.
+    private var renderedRegion = CGRect.zero
+    let selection = SelectionView(frame: .zero)
     let region = RegionSelectionView(frame: .zero)
     private let damageLabel = UILabel()
     private var canvasWindow: CGRect?
@@ -50,7 +52,7 @@ final class PageView: UIView {
         damageLabel.textAlignment = .center
         damageLabel.numberOfLines = 0
         damageLabel.isHidden = true
-        for view in [paper, background, lowerLayers, canvas, upperLayers, objects, region, damageLabel] { addSubview(view) }
+        for view in [paper, background, lowerLayers, canvas, upperLayers, selection, region, damageLabel] { addSubview(view) }
         canvas.delegate = self
     }
 
@@ -66,9 +68,12 @@ final class PageView: UIView {
         if isNewPage {
             canvasWindow = nil
             showOtherLayers([:])
-        } else if isNewScale, !otherDrawings.isEmpty {
-            renderOtherLayers()
+        } else if isNewScale {
+            canvasWindow = nil // The next `updateCanvas` draws the layers at the new scale.
         }
+        let isBoard = page.size.isBoard
+        for view in [paper, background] { view.layer.cornerRadius = isBoard ? 0 : 6 }
+        layer.shadowOpacity = isBoard ? 0 : 0.22
         paper.backgroundColor = content.baseColor
         background.show(content, scale: scale)
         canvas.alpha = page.activeLayer.isVisible ? page.activeLayer.opacity : 0
@@ -80,10 +85,9 @@ final class PageView: UIView {
         super.layoutSubviews()
         paper.frame = bounds
         background.frame = bounds
-        lowerLayers.frame = bounds
-        upperLayers.frame = bounds
+        placeLayerImages()
         cover?.frame = bounds
-        objects.frame = bounds
+        selection.frame = bounds
         region.frame = bounds
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: 6).cgPath
         damageLabel.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 40)
@@ -92,8 +96,10 @@ final class PageView: UIView {
     /// - Parameter visible: visible part of this page in its own coordinates.
     func updateCanvas(visible: CGRect, viewport: CGSize) {
         let window = CanvasWindow.frame(page: bounds.size, visible: visible, viewport: viewport, current: canvasWindow)
+        let isNewWindow = canvasWindow != window
         canvasWindow = window
         canvas.show(window: window, pageSize: bounds.size, scale: scale)
+        if isNewWindow { renderOtherLayers() }
     }
 
     /// Replaces the shown ink without reporting it as an edit.
@@ -112,11 +118,21 @@ final class PageView: UIView {
 
     // MARK: Modes
 
-    /// Decides who gets the touches: the ink canvas, the objects or the selection of an area.
-    func show(_ mode: CanvasMode, selectedObject: UUID?) {
+    /// Ink of all visible layers as it is now.
+    var currentDrawings: [UUID: PKDrawing] {
+        var drawings = otherDrawings
+        if let active = page?.activeLayerID { drawings[active] = committedDrawing }
+        return drawings
+    }
+
+    /// Decides who gets the touches: the ink canvas, the selection tool or the choice of an area.
+    func show(_ mode: CanvasMode, selection selected: PageSelection?, filter: SelectionFilter, allowsFinger: Bool, swatches: [HexColor]) {
         guard let page, let content else { return }
-        objects.isHidden = mode != .objects
-        objects.configure(page: page, content: content, scale: scale, selectedID: mode == .objects ? selectedObject : nil)
+        selection.isHidden = mode != .select
+        let isMine = mode == .select && selected?.pageID == page.id
+        selection.configure(
+            page: page, content: content, scale: scale, drawings: currentDrawings, filter: filter, selection: isMine ? selected : nil,
+            allowsFinger: allowsFinger, swatches: swatches)
         region.isHidden = mode != .region || page.background.pdfAssetID == nil
         region.scale = scale
         if region.isHidden { region.clear() }
@@ -147,34 +163,46 @@ final class PageView: UIView {
             removeCover()
             return
         }
-        let size = page.size
-        // Sharp at the current zoom, but at most eight million pixels (32 MB) per image.
-        let resolution = min(scale * Double(traitCollection.displayScale), (8_000_000 / (size.width * size.height)).squareRoot())
+        // Like the live canvas, the images cover the visible part of the page and some space around it.
+        // They are therefore sharp at any zoom, within twelve million pixels (48 MB) each.
+        guard let window = canvasWindow, !window.isEmpty else { return }
+        let region = window.applying(CGAffineTransform(scaleX: 1 / scale, y: 1 / scale))
+        let resolution = min(scale * Double(traitCollection.displayScale), (12_000_000 / (region.width * region.height)).squareRoot())
         layerRendering = Task { [weak self] in
             let images = await Task.detached(priority: .userInitiated) {
                 [
-                    Self.image(of: lower, objectsOf: activeObjects, drawings: drawings, content: content, resolution: resolution),
-                    Self.image(of: upper, objectsOf: nil, drawings: drawings, content: content, resolution: resolution),
+                    Self.image(of: lower, objectsOf: activeObjects, drawings: drawings, content: content, region: region, resolution: resolution),
+                    Self.image(of: upper, objectsOf: nil, drawings: drawings, content: content, region: region, resolution: resolution),
                 ]
             }.value
             guard !Task.isCancelled, let self else { return }
             lowerLayers.image = images[0]
             upperLayers.image = images[1]
+            renderedRegion = region
+            placeLayerImages()
             removeCover()
         }
     }
 
+    private func placeLayerImages() {
+        let frame = renderedRegion.applying(CGAffineTransform(scaleX: scale, y: scale))
+        lowerLayers.frame = frame
+        upperLayers.frame = frame
+    }
+
     private nonisolated static func image(
-        of layers: [Layer], objectsOf top: Layer?, drawings: [UUID: PKDrawing], content: PageBackgroundContent, resolution: Double
+        of layers: [Layer], objectsOf top: Layer?, drawings: [UUID: PKDrawing], content: PageBackgroundContent, region: CGRect,
+        resolution: Double
     ) -> UIImage? {
         guard !layers.isEmpty || top != nil else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = resolution
         format.opaque = false
-        let size = CGSize(width: content.size.width, height: content.size.height)
-        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
-            PageRenderer.drawLayers(layers, drawings: drawings, content: content, scale: resolution, in: renderer.cgContext)
-            if let top { PageRenderer.drawObjects(of: top, content: content, in: renderer.cgContext) }
+        return UIGraphicsImageRenderer(size: region.size, format: format).image { renderer in
+            let context = renderer.cgContext
+            context.translateBy(x: -region.minX, y: -region.minY)
+            PageRenderer.drawLayers(layers, drawings: drawings, content: content, clip: region, scale: resolution, in: context)
+            if let top { PageRenderer.drawObjects(of: top, content: content, clip: region, in: context) }
         }
     }
 

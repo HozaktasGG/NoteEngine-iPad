@@ -187,6 +187,56 @@ final class NoteEngineUITests: XCTestCase {
         XCTAssertTrue(element("tab-Sample Lecture – Exercises").isSelected)
     }
 
+    func testSelectionOfInk() {
+        openDrawableNotebook("Forces")
+        draw(CGVector(dx: 0.1, dy: 0.15), CGVector(dx: 0.6, dy: 0.15))
+        draw(CGVector(dx: 0.1, dy: 0.3), CGVector(dx: 0.6, dy: 0.3))
+        element("tool-objects").tap()
+        let canvas = element("page-canvas")
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.15)).tap()
+        let selected = element("selected-object")
+        waitFor(selected)
+        XCTAssertEqual(selected.label, "1 item selected")
+        capture("Ink selected")
+        app.buttons["Change color"].firstMatch.tap()
+        waitFor(app.buttons["Color 3"].firstMatch)
+        app.buttons["Color 3"].firstMatch.tap()
+        waitFor(app.buttons["Duplicate object"].firstMatch)
+        app.buttons["Duplicate object"].firstMatch.tap()
+        selected.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45)))
+        capture("Ink copied, recolored and moved")
+        app.buttons["More for selection"].firstMatch.tap()
+        waitFor(app.buttons["Group"].firstMatch)
+        app.buttons["Group"].firstMatch.tap()
+        app.buttons["More for selection"].firstMatch.tap()
+        waitFor(app.buttons["Ungroup"].firstMatch)
+        capture("Grouped")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.85)).tap()
+        sleep(1)
+        element("tool-objects").tap()
+        waitFor(app.switches["All layers"].firstMatch)
+        capture("Selection filter")
+    }
+
+    func testWhiteboard() {
+        app.launch()
+        app.buttons["New notebook"].firstMatch.tap()
+        let field = element("notebook-title")
+        waitFor(field)
+        field.tap()
+        field.typeText("Board")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Size'")).firstMatch.tap()
+        waitFor(app.buttons["Whiteboard"].firstMatch)
+        app.buttons["Whiteboard"].firstMatch.tap()
+        element("create-notebook").tap()
+        waitFor(element("tab-Board"))
+        waitFor(element("page-canvas"))
+        sleep(2)
+        app.buttons["Zoom out"].firstMatch.tap()
+        capture("Whiteboard")
+    }
+
     func testToolbarOnTheRight() {
         app.launch()
         app.buttons["Settings"].firstMatch.tap()
@@ -254,6 +304,14 @@ final class NoteEngineUITests: XCTestCase {
         element("search-hit-0").tap()
         waitFor(app.descendants(matching: .any)["Page 2 of 3"].firstMatch)
         capture("Search result")
+
+        app.buttons["More"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        waitFor(app.buttons["All pages"].firstMatch)
+        app.buttons["All pages"].firstMatch.tap()
+        waitFor(app.buttons["Select"].firstMatch)
+        app.buttons["Select"].firstMatch.tap()
+        waitFor(app.buttons["Copy to…"].firstMatch)
+        capture("Selecting pages")
     }
 
     /// The whole path of a stroke: touch, PencilKit, undo history, file, reopening.

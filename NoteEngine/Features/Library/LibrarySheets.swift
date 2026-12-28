@@ -101,6 +101,7 @@ struct NewNotebookSheet: View {
     @State private var folderID: UUID?
     @State private var paper = Paper()
     @State private var pageSize = PageSize.a4
+    @State private var template: CustomTemplate?
     @FocusState private var isTitleFocused: Bool
 
     var body: some View {
@@ -119,8 +120,17 @@ struct NewNotebookSheet: View {
                         }
                     }
                 }
-                Section("Page") { PageSizePicker(size: $pageSize) }
-                Section("Paper") { PaperPicker(paper: $paper) }
+                if template == nil {
+                    Section("Page") { PageSizePicker(size: $pageSize, offersBoard: true) }
+                    Section("Paper") { PaperPicker(paper: $paper) }
+                }
+                Section {
+                    TemplatePicker(selected: template) { template = $0 }
+                } header: {
+                    Text("Your templates")
+                } footer: {
+                    Text("Use a PDF or picture as paper, for example a lab form.")
+                }
             }
             .navigationTitle("New Notebook")
             .navigationBarTitleDisplayMode(.inline)
@@ -143,7 +153,7 @@ struct NewNotebookSheet: View {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? "Untitled \(Date().formatted(date: .abbreviated, time: .omitted))" : trimmed
         Task {
-            if let notebook = await model.library.create(title: name, folderID: folderID, paper: paper, pageSize: pageSize) {
+            if let notebook = await model.library.create(title: name, folderID: folderID, paper: paper, pageSize: pageSize, template: template) {
                 await model.open(notebook.id)
             }
         }

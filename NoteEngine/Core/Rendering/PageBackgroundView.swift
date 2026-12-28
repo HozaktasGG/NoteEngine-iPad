@@ -34,10 +34,8 @@ final class PageBackgroundView: UIView {
         // Only objects changed. Redraw where they are and were, so the rest of the page stays still.
         tiledLayer.state = state
         for object in previous.content.bottomLayer.objects + content.bottomLayer.objects {
-            let reach = hypot(object.width, object.height) / 2 + 2
-            tiledLayer.setNeedsDisplay(CGRect(
-                x: (object.x + object.width / 2 - reach) * scale, y: (object.y + object.height / 2 - reach) * scale,
-                width: reach * 2 * scale, height: reach * 2 * scale))
+            let area = object.boundingBox.insetBy(dx: -2, dy: -2)
+            tiledLayer.setNeedsDisplay(area.applying(CGAffineTransform(scaleX: scale, y: scale)))
         }
     }
 

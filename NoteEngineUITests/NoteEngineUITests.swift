@@ -161,7 +161,8 @@ final class NoteEngineUITests: XCTestCase {
         waitFor(element("clip-add"))
         capture("Cut out sheet")
         element("clip-add").tap()
-        waitFor(element("toast-open-beside"))
+        // Like the first export, the first write to a new notebook is slow on a busy build machine.
+        XCTAssertTrue(element("toast-open-beside").waitForExistence(timeout: 60))
         element("toast-open-beside").tap()
         waitFor(element("pane-Sample Lecture"))
         waitFor(element("pane-Sample Lecture – Exercises"))

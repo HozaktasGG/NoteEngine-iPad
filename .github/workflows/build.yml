@@ -76,6 +76,18 @@ jobs:
           set -o pipefail
           xcodebuild test -project NoteEngine.xcodeproj -scheme NoteEngine -derivedDataPath tests -destination "id=$SIMULATOR" \
             -resultBundlePath Tests.xcresult | tee test.log | grep -E 'error:|Test [Cc]ase|TEST|\*\*'
+      # "[repeat testName]" in the commit message runs one interface test five more times, to tell a
+      # flaky test from a real fault.
+      - name: Repeat a test
+        if: always() && contains(github.event.head_commit.message, '[repeat ')
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -o pipefail
+          name=$(printf '%s' "$MESSAGE" | grep -oE '\[repeat [A-Za-z0-9_]+' | head -1 | cut -d' ' -f2)
+          xcodebuild test-without-building -project NoteEngine.xcodeproj -scheme NoteEngine -derivedDataPath tests \
+            -destination "id=$SIMULATOR" -only-testing:"NoteEngineUITests/NoteEngineUITests/$name" -test-iterations 5 \
+            -resultBundlePath Repeat.xcresult | grep -E 'error:|Test [Cc]ase|TEST'
       - name: Extract screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path Tests.xcresult --output-path screenshots || true
@@ -88,12 +100,16 @@ jobs:
           import base64, json, subprocess
           for test in json.load(open("screenshots/manifest.json")):
               for item in test["attachments"]:
-                  file = item["exportedFileName"]
-                  if not file.endswith((".png", ".jpg", ".jpeg", ".heic")): continue
-                  subprocess.run(["sips", "-Z", "1100", "-s", "format", "jpeg", "-s", "formatOptions", "55",
-                                  "screenshots/" + file, "--out", "small/s.jpg"], check=True, capture_output=True)
+                  file, name = item["exportedFileName"], item["suggestedHumanReadableName"]
+                  if name.startswith("App UI hierarchy"): # Exists for failed tests only
+                      print("HIERARCHY", test["testIdentifier"])
+                      for line in open("screenshots/" + file, errors="replace").read().split("\n")[:400]:
+                          if "label:" in line or "identifier:" in line: print("  ", line.strip()[:200])
+                  if not (file.endswith((".png", ".jpg", ".jpeg", ".heic")) or name.startswith("UI Snapshot")): continue
+                  if subprocess.run(["sips", "-Z", "1100", "-s", "format", "jpeg", "-s", "formatOptions", "55",
+                                     "screenshots/" + file, "--out", "small/s.jpg"], capture_output=True).returncode: continue
                   text = base64.b64encode(open("small/s.jpg", "rb").read()).decode()
-                  print("SHOT-BEGIN", item["suggestedHumanReadableName"])
+                  print("SHOT-BEGIN", name)
                   for start in range(0, len(text), 4000): print("SHOT-DATA", text[start:start + 4000])
           PY
       - if: always()

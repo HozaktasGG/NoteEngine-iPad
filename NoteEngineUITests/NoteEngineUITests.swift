@@ -179,12 +179,18 @@ final class NoteEngineUITests: XCTestCase {
         right.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.08)).tap()
         waitFor(app.buttons["Go to source"].firstMatch)
         capture("Object selected")
+        sleep(3)
+        capture("Object selected after 3 s")
         app.buttons["Duplicate object"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Undo"].firstMatch.waitForEnabled(timeout: 5))
         let selected = element("selected-object")
         selected.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: selected.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 2.5)))
         capture("Object moved")
+        sleep(2)
+        capture("Object moved after 2 s")
+        sleep(8)
+        capture("Object moved after 10 s")
 
         app.buttons["Close Sample Lecture side"].firstMatch.tap()
         XCTAssertTrue(element("pane-Sample Lecture").waitForNonExistence(timeout: 5))
@@ -221,6 +227,10 @@ final class NoteEngineUITests: XCTestCase {
         element("tool-objects").tap()
         waitFor(app.switches["All layers"].firstMatch)
         capture("Selection filter")
+        sleep(2)
+        capture("Selection filter after 2 s")
+        sleep(8)
+        capture("Selection filter after 10 s")
     }
 
     func testWhiteboard() {

@@ -75,7 +75,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test -project NoteEngine.xcodeproj -scheme NoteEngine -derivedDataPath tests -destination "id=$SIMULATOR" \
-            -resultBundlePath Tests.xcresult -only-testing:NoteEngineTests/TileDiagnosis | tee test.log | grep -E 'error:|Test [Cc]ase|TEST|\*\*'
+            -resultBundlePath Tests.xcresult -only-testing:NoteEngineTests/TileDiagnosis -only-testing:NoteEngineUITests/NoteEngineUITests/testSelectionOfInk -only-testing:NoteEngineUITests/NoteEngineUITests/testCutOutQuestionAndSplitView | tee test.log | grep -E 'error:|Test [Cc]ase|TEST|\*\*'
       # "[repeat testName]" in the commit message runs one interface test five more times, to tell a
       # flaky test from a real fault.
       - name: Repeat a test

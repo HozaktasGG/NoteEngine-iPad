@@ -26,7 +26,7 @@ final class PagePreviewView: UIImageView {
 
     func show(_ content: PageBackgroundContent) {
         guard content != self.content else { return }
-        backgroundColor = content.baseColor
+        backgroundColor = .magenta
         if self.content?.isSamePage(as: content) != true { image = nil }
         self.content = content
         render()
@@ -34,6 +34,7 @@ final class PagePreviewView: UIImageView {
 
     private func render() {
         rendering?.cancel()
+        return
         // A whiteboard is so large that a small image of it would show nothing.
         guard let content, !content.size.isBoard else { return }
         rendering = Task { [weak self] in

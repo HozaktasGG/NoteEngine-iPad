@@ -14,7 +14,7 @@ final class TileDiagnosis: AppTestCase {
         var blank: [String] = []
         while CACurrentMediaTime() - start < seconds {
             try await Task.sleep(for: .milliseconds(100))
-            let window = views[0].window!
+            let window = (views[0] as? UIWindow) ?? views[0].window!
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in

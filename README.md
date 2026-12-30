@@ -73,7 +73,8 @@ NoteEngine/                The iPad app: SwiftUI, UIKit, PencilKit, PDFKit, Swif
 NoteEngineTests/           Rendering, ink, undo and export tests (simulator)
 NoteEngineUITests/         User flows, with screenshots
 Config/                    Bundle identifier, signing, Info.plist
-docs/                      Architecture, document format, roadmap
+docs/                      Architecture, format, design, decisions, testing, status, roadmap
+AGENTS.md                  Rules for coding agents; CLAUDE.md points to it
 ```
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing the editor, and [docs/DOCUMENT_FORMAT.md](docs/DOCUMENT_FORMAT.md) before changing anything that is saved.

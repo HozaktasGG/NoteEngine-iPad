@@ -1,5 +1,7 @@
 # Roadmap
 
+Limits and open problems are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md); a comparison with the specification is in [FEATURE_STATUS.md](FEATURE_STATUS.md).
+
 ## Phase 1: native foundation (complete)
 
 - Library: nested folders with colours, icons, pinning and drag and drop; search across titles, folders and PDF text; filters, sorting, grid and list; multi-selection; duplicate, move, archive, export; Recently Deleted for 30 days
@@ -11,15 +13,6 @@
 - Export: annotated PDF, original PDF, page as PNG, editable notebook file
 
 Basic tabs were moved up from Phase 2 because the editor layout depends on them.
-
-### Known limitations
-
-- Highlights, comments and form entries already inside an imported PDF are displayed and exported, but cannot be edited.
-- Password-protected PDFs cannot be imported.
-- Handwriting in exported PDFs is an image at 216 dpi; PDF text and paper stay vector.
-- Zooming redraws at full sharpness only when the fingers lift.
-- The palette actions of double tap and squeeze do nothing yet.
-- One window at a time.
 
 ## Verification status
 
@@ -60,17 +53,6 @@ First checks on a real iPad:
 - Whiteboard
 - Papers made from a PDF page or picture
 - Writing tools at the top, left or right; order and visibility can be changed
-
-### Known limitations
-
-- Layers belong to one page.
-- A whiteboard is very large (3.5 × 3.5 m), not endless. It is exported as one page or picture.
-- A group is an object. Its handwriting lies below the other handwriting of the layer and can be erased or changed only after ungrouping.
-- Selections cannot be rotated.
-- Pasting works inside the app only.
-- Search does not cover handwriting or scanned pages.
-- A notebook cannot be shown twice in the split workspace.
-- Clips do not include the user's handwriting.
 
 ## Phase 3: engineering toolkit
 

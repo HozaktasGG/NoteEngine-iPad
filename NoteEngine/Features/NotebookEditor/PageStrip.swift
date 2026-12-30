@@ -192,6 +192,7 @@ struct PageOverview: View {
                             }
                         }
                         .labelStyle(.titleAndIcon)
+                        .disabled(selection.isEmpty)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {

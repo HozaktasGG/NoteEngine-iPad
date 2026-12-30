@@ -7,7 +7,7 @@ The state of the work. Update this file at the end of every session, and keep it
 ## State
 
 - Phase 2 is feature complete. Its third milestone (selection, whiteboard, papers, merging PDFs) was delivered as the build of commit `bce88f1`: 87 core tests, 53 app and interface tests passed, screenshots looked at. The owner has not reported from the iPad yet.
-- Since then: no page export without chosen pages, documents.
+- Since then: no page export without chosen pages, documents. Tested as the build of commit `ed5e107` (run 52775354830): 53 app and interface tests passed. This is the newest build to install.
 - The branch `tile-diagnosis` is finished and can be deleted. Never merge it.
 
 ## Next

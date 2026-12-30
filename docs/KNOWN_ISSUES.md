@@ -2,7 +2,7 @@
 
 ## Open problems
 
-- **Page tiles disappear.** Seen in the screenshots of two runs, at the same places: after an object changed, tiles of the page background were missing, even on the other page of a split workspace. Since commit `bce88f1` the page preview hides this, so the page is at worst a little soft. The cause is being measured on the branch `tile-diagnosis`.
+- **The page is a little soft for a moment now and then.** The system drops page tiles, even while nothing changes, and draws them again. Measured on the simulator: all were back at the next look, two seconds later, and still there after ten. `PagePreviewView` covers the gap. How often it happens on a real iPad is unknown.
 - **The selection frame ignores the accent colour.** `SelectionView` uses fixed colours, always the default violet and the dark toolbar colour, whatever theme and accent are set.
 - **GitHub sometimes has no macOS machine.** The job then ends without a step. See [TESTING.md](TESTING.md#github-actions).
 
